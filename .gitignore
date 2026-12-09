@@ -1,0 +1,16 @@
+/node_modules
+/.next
+/out
+.env
+.env*.local
+.DS_Store
+*.tsbuildinfo
+
+.vercel
+.env*
+
+.claude
+tmp-*.log
+
+# Fiverr portfolio assets (not part of the deployed app)
+fiverr/
