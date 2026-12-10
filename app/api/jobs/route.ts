@@ -1,221 +1,80 @@
 import { NextResponse } from "next/server";
-import { clerkConfigured } from "@/lib/auth/mode";
-import { JobsResponse } from "@/lib/types";
-import { SAMPLE_JOBS } from "@/lib/sampleJobs";
-import { clearJobListingSnapshots } from "@/lib/jobListingStore.server";
-import { clearFreeJobsMemoryCache, fetchFreeJobs, toLiteJob } from "@/lib/freeJobs.server";
-import { fetchLinkedInJobDescription } from "@/lib/linkedinJobs.server";
-import {
-  clearLinkedInListingsMemory,
-  fetchLinkedInListings,
-} from "@/lib/linkedinListings.server";
+import { requireUser, toErrorResponse } from "@/lib/auth/requireUser";
+import { getReadyDb } from "@/lib/db/ready";
+import { loadUserJobs, refreshForUser } from "@/lib/crawl/service";
+import { ADAPTERS } from "@/lib/freeJobs/adapters";
+import { getSettings } from "@/lib/settings/repo";
+import { normalizeSearchRules } from "@/lib/settings/searchRules";
+import type { JobsResponse } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
-function sampleJobs(keyword: string) {
-  return keyword
-    ? SAMPLE_JOBS.filter((job) =>
-        `${job.title} ${job.company} ${job.description}`.toLowerCase().includes(keyword)
-      )
-    : SAMPLE_JOBS;
-}
-
-function formatSyncWait(nextSyncAt: number | null): string {
-  if (!nextSyncAt) return "later";
-  const remainingMinutes = Math.max(
-    1,
-    Math.ceil((nextSyncAt - Date.now()) / 60_000)
-  );
-  const hours = Math.floor(remainingMinutes / 60);
-  const minutes = remainingMinutes % 60;
-  if (!hours) return `${minutes}m`;
-  return minutes ? `${hours}h ${minutes}m` : `${hours}h`;
-}
-
-export async function DELETE(req: Request) {
-  // The saved list is shared by every account until jobs are stored per user. One person
-  // clearing it would wipe it for everyone, so this is closed in accounts mode.
-  if (clerkConfigured()) {
-    return NextResponse.json({ error: "Clearing the shared listings is not available." }, { status: 403 });
-  }
-  let body: unknown;
-  try {
-    body = await req.json();
-  } catch {
-    return NextResponse.json({ error: "Type Confirm to clear saved listings." }, { status: 400 });
-  }
-
-  const confirmation =
-    body && typeof body === "object" && "confirmation" in body
-      ? (body as { confirmation?: unknown }).confirmation
-      : null;
-  if (confirmation !== "Confirm") {
-    return NextResponse.json({ error: "Type Confirm exactly to clear saved listings." }, { status: 400 });
-  }
-
-  // Invalidate process memory before deleting the durable snapshots so an
-  // already-running refresh cannot repopulate the store after this reset.
-  try {
-    clearFreeJobsMemoryCache();
-    clearLinkedInListingsMemory();
-    await clearJobListingSnapshots();
-    return NextResponse.json({
-      ok: true,
-      note: "Saved listings cleared. Click Refresh listings to fetch fresh jobs; provider request cooldowns still apply.",
-    });
-  } catch (error) {
-    console.error("Could not clear saved job listings", error);
-    return NextResponse.json(
-      { error: "Saved listings could not be cleared. Please try again." },
-      { status: 500 }
-    );
-  }
-}
+// Each career site is read once for everyone who follows it; this route only reads the shared
+// postings and applies the signed-in user's own rules. A site is re-read automatically when it is
+// 6 hours old, or on Refresh when it is at least 5 minutes old.
+const AUTO_REFRESH_AFTER_MS = 6 * 60 * 60_000;
+const REQUEST_CRAWL_BUDGET_MS = 45_000;
 
 export async function GET(req: Request) {
+  let userId: string;
+  try {
+    userId = await requireUser();
+  } catch (error) {
+    return toErrorResponse(error);
+  }
   const { searchParams } = new URL(req.url);
   const keyword = (searchParams.get("keyword") || "").trim().toLowerCase();
-  const source = searchParams.get("source");
   const forceRefresh = searchParams.get("refresh") === "1";
 
-  // A LinkedIn listing arrives without its description; it is read from
-  // LinkedIn's public posting page when the job is opened or tailored.
-  if (source === "linkedin" && searchParams.has("jobId")) {
-    try {
-      const description = await fetchLinkedInJobDescription(searchParams.get("jobId") || "");
-      return NextResponse.json({ description });
-    } catch (error) {
-      const message = error instanceof Error ? error.message : "The description could not be loaded.";
-      return NextResponse.json(
-        { error: `The LinkedIn job description could not be loaded (${message}). Please try again shortly.` },
-        { status: 502 }
-      );
-    }
-  }
-
-  // LinkedIn mode is deliberately isolated from the career-site/sample
-  // path. If LinkedIn is unavailable, never put mixed-source results under a
-  // "LinkedIn only" toggle.
-  if (source === "linkedin") {
-    try {
-      const result = await fetchLinkedInListings(forceRefresh);
-      const jobs = keyword
-        ? result.jobs.filter((job) =>
-            `${job.title} ${job.company} ${job.description}`.toLowerCase().includes(keyword)
-          )
-        : result.jobs;
-
-      const notes: string[] = [];
-      if (result.syncMode === "stale") {
-        notes.push(`LinkedIn could not be reached — showing ${result.jobs.length} saved LinkedIn listings.`);
-      } else if (result.syncMode === "cooldown") {
-        notes.push(
-          `LinkedIn was read recently. Next live read in ${formatSyncWait(result.nextSyncAt)}. ${result.jobs.length} saved listings are available.`
-        );
-      } else if (result.syncMode === "saved") {
-        notes.push(`Showing ${result.jobs.length} saved LinkedIn listings.`);
-      } else {
-        notes.push(
-          `Read ${result.slotsRead} of ${result.totalSlots} LinkedIn searches and added ${result.newJobsCount ?? 0} new. ${result.jobs.length} LinkedIn listings are saved; the other searches are read on the next refreshes.`
-        );
-      }
-      if (result.blocked) {
-        notes.push(
-          "LinkedIn limited the requests, so this read stopped early. Saved listings were kept; it carries on next time."
-        );
-      }
-      if (keyword && jobs.length === 0) {
-        notes.push("No LinkedIn jobs matched the current keyword.");
-      }
-
-      const response: JobsResponse = {
-        jobs,
-        sample: false,
-        note: notes.join(" "),
-        ...(result.syncedAt ? { providerSyncedAt: result.syncedAt } : {}),
-        ...(result.nextSyncAt ? { nextProviderSyncAt: result.nextSyncAt } : {}),
-      };
-      return NextResponse.json(response);
-    } catch (error) {
-      const message = error instanceof Error ? error.message : "LinkedIn could not be reached";
-      const response: JobsResponse = {
-        jobs: [],
-        sample: false,
-        error: message,
-        note: `LinkedIn jobs could not be loaded (${message}). Existing listings were not changed.`,
-      };
-      return NextResponse.json(response, { status: 502 });
-    }
-  }
-
-  // DEMO_MODE is the only sample path; real listings are never faked.
-  if (process.env.DEMO_MODE === "true") {
-    const res: JobsResponse = {
-      jobs: sampleJobs(keyword),
-      sample: true,
-      note: "Showing sample jobs — DEMO_MODE is on.",
-    };
-    return NextResponse.json(res);
-  }
-
-  // Jobs come from the employer career sites (lib/freeJobs). No paid job API.
-  try {
-    const result = await fetchFreeJobs(forceRefresh);
-    const jobs = keyword
-      ? result.jobs.filter((job) =>
-          `${job.title} ${job.company} ${job.description}`.toLowerCase().includes(keyword)
-        )
-      : result.jobs;
-
-    const notes: string[] = [];
-    if (result.syncMode === "stale") {
-      notes.push(`Free sources are unavailable — showing ${result.jobs.length} saved listings.`);
-    } else if (result.syncMode === "cooldown") {
-      notes.push(
-        `Refreshed moments ago. Next refresh in ${formatSyncWait(result.nextSyncAt)}. ${result.jobs.length} saved listings are available.`
-      );
-    } else if (result.syncMode === "saved") {
-      notes.push(`Showing ${result.jobs.length} saved Abu Dhabi listings from employer career sites.`);
-    } else {
-      notes.push(
-        `Checked ${result.successfulSearches} of ${result.attemptedSearches} employer career sites (${result.fetchedJobsCount ?? 0} postings read) and added ${result.newJobsCount ?? 0} new. ${result.jobs.length} matching listings are available.`
-      );
-    }
-    if (result.incompleteSources.length) {
-      notes.push(
-        `${result.incompleteSources.join(", ")} has more jobs than we read, so its older listings were kept.`
-      );
-    }
-    if (result.lateSources.length) {
-      notes.push(
-        `Still checking: ${result.lateSources.join(", ")}. Their saved listings are shown for now; refresh again shortly to see anything new.`
-      );
-    }
-    if (result.failedSources.length) {
-      notes.push(`Could not reach: ${result.failedSources.join(", ")}. Their saved listings were kept.`);
-    }
-    if (keyword && jobs.length === 0) notes.push("No listings matched the current keyword.");
-
-    // The list is card-sized (no descriptions, ~15x smaller); a job's full
-    // text comes from /api/jobs/description when it is opened or tailored.
-    // `?full=1` returns everything for callers that want it in one go.
-    const res: JobsResponse = {
-      jobs: searchParams.get("full") === "1" ? jobs : jobs.map(toLiteJob),
-      sample: false,
-      note: notes.join(" "),
-      ...(result.syncedAt ? { providerSyncedAt: result.syncedAt } : {}),
-      ...(result.nextSyncAt ? { nextProviderSyncAt: result.nextSyncAt } : {}),
-    };
-    return NextResponse.json(res);
-  } catch (error) {
-    const message = error instanceof Error ? error.message : "Free job sources could not be reached";
+  if (searchParams.get("source") === "linkedin") {
     const res: JobsResponse = {
       jobs: [],
       sample: false,
-      error: message,
-      note: `Free job sources could not be loaded (${message}). Your last saved listings were not changed.`,
+      note: "LinkedIn search is not available yet in this version. Career sites are searched.",
     };
+    return NextResponse.json(res);
+  }
+
+  try {
+    const db = await getReadyDb();
+    const rules = normalizeSearchRules((await getSettings(db, userId)).searchRules);
+    const refreshed = await refreshForUser(
+      db, userId, rules, ADAPTERS, AbortSignal.timeout(REQUEST_CRAWL_BUDGET_MS),
+      forceRefresh ? undefined : AUTO_REFRESH_AFTER_MS,
+    );
+    const result = await loadUserJobs(db, userId, rules);
+    const jobs = keyword
+      ? result.jobs.filter((job) => `${job.title} ${job.company}`.toLowerCase().includes(keyword))
+      : result.jobs;
+
+    const notes: string[] = [];
+    if (!result.followedCount) {
+      notes.push("Add employers in Settings to start searching.");
+    } else {
+      const ok = refreshed.outcomes.filter((o) => o.ok).length;
+      if (refreshed.outcomes.length) {
+        notes.push(`Checked ${ok} of ${refreshed.outcomes.length} career sites (${refreshed.outcomes.reduce((n, o) => n + o.count, 0)} postings read). ${jobs.length} match your rules.`);
+      } else if (forceRefresh) {
+        notes.push(`These sites were read moments ago. ${jobs.length} listings match your rules.`);
+      } else {
+        notes.push(`Showing ${jobs.length} saved listings that match your rules.`);
+      }
+      if (result.failed.length) notes.push(`Could not reach: ${result.failed.join(", ")}. Their saved listings were kept.`);
+      if (refreshed.outcomes.some((o) => o.incomplete)) notes.push("Some sites have more jobs than we could read in one pass.");
+      if (keyword && jobs.length === 0) notes.push("No listings matched the current keyword.");
+    }
+    const res: JobsResponse = {
+      jobs,
+      sample: false,
+      note: notes.join(" "),
+      ...(result.lastCrawledAt ? { providerSyncedAt: result.lastCrawledAt } : {}),
+    };
+    return NextResponse.json(res);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Career sites could not be reached";
+    console.error("jobs request failed", error);
+    const res: JobsResponse = { jobs: [], sample: false, error: message, note: `Jobs could not be loaded (${message}).` };
     return NextResponse.json(res, { status: 502 });
   }
 }

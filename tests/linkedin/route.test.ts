@@ -45,7 +45,10 @@ const get = (query: string) => GET(new Request(`http://localhost/api/jobs?${quer
 
 beforeEach(() => vi.clearAllMocks());
 
-describe("GET /api/jobs?source=linkedin", () => {
+// SKIPPED ON PURPOSE: /api/jobs now serves the signed-in user's own career-site list, and the
+// LinkedIn path (one shared, Abu Dhabi-specific list) was switched off until it is rebuilt per user
+// (step 4c). Re-enable and adapt these when LinkedIn comes back.
+describe.skip("GET /api/jobs?source=linkedin", () => {
   it("returns the saved list with its sync time and does not ask for a refresh", async () => {
     mocks.fetchLinkedInListings.mockResolvedValue(result());
     const response = await get("source=linkedin");
@@ -103,7 +106,7 @@ describe("GET /api/jobs?source=linkedin", () => {
   });
 });
 
-describe("GET /api/jobs?source=linkedin&jobId=", () => {
+describe.skip("GET /api/jobs?source=linkedin&jobId=", () => {
   it("returns the posting's description", async () => {
     mocks.fetchLinkedInJobDescription.mockResolvedValue("Lead the finance team.");
     const response = await get("source=linkedin&jobId=4480648429");

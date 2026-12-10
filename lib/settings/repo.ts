@@ -8,7 +8,7 @@ import type { Db } from "@/lib/db/types";
 // references it in the same statement.
 const ENSURE_USER_CTE = "WITH u AS (INSERT INTO users (id) VALUES ($1) ON CONFLICT (id) DO NOTHING)";
 
-export const LIMITS = { jsonBytes: 50_000, employers: 200, nameLen: 120 } as const;
+export const LIMITS = { jsonBytes: 50_000, profileBytes: 600_000, employers: 200, nameLen: 120 } as const;
 
 export type SettingsView = {
   profile: Record<string, unknown>;
@@ -32,11 +32,11 @@ export type SettingsInput = {
 
 export class ValidationError extends Error {}
 
-function checkJson(name: string, value: unknown) {
+function checkJson(name: string, value: unknown, max: number = LIMITS.jsonBytes) {
   if (value === null || typeof value !== "object" || Array.isArray(value)) {
     throw new ValidationError(`${name} must be an object`);
   }
-  if (JSON.stringify(value).length > LIMITS.jsonBytes) {
+  if (JSON.stringify(value).length > max) {
     throw new ValidationError(`${name} is too large`);
   }
 }
@@ -70,7 +70,9 @@ export async function getSettings(db: Db, userId: string): Promise<SettingsView>
 }
 
 export async function saveSettings(db: Db, userId: string, input: SettingsInput): Promise<SettingsView> {
-  for (const k of ["profile", "searchRules", "preferences"] as const) {
+  // The profile can carry a photo, so it gets a larger allowance than the small rule objects.
+  if (input.profile !== undefined) checkJson("profile", input.profile, LIMITS.profileBytes);
+  for (const k of ["searchRules", "preferences"] as const) {
     if (input[k] !== undefined) checkJson(k, input[k]);
   }
   if (input.claudeModel != null && (typeof input.claudeModel !== "string" || input.claudeModel.length > 100)) {

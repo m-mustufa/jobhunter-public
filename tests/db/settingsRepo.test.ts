@@ -67,7 +67,10 @@ describe("settings", () => {
   it("rejects bad keys and oversized or non-object JSON", async () => {
     await expect(saveSettings(db, "u1", { claudeKey: "nope" })).rejects.toBeInstanceOf(ValidationError);
     await expect(saveSettings(db, "u1", { profile: [] as never })).rejects.toBeInstanceOf(ValidationError);
-    await expect(saveSettings(db, "u1", { profile: { x: "a".repeat(60_000) } })).rejects.toBeInstanceOf(ValidationError);
+    await expect(saveSettings(db, "u1", { preferences: { x: "a".repeat(60_000) } })).rejects.toBeInstanceOf(ValidationError);
+    // the profile (which can hold a photo) gets a larger allowance
+    await expect(saveSettings(db, "u1", { profile: { x: "a".repeat(100_000) } })).resolves.toBeTruthy();
+    await expect(saveSettings(db, "u1", { profile: { x: "a".repeat(700_000) } })).rejects.toBeInstanceOf(ValidationError);
   });
 });
 
