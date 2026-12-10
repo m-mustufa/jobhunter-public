@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
 import { extractStructuredResume } from "@/lib/parseResume";
+import { requireUser, toErrorResponse } from "@/lib/auth/requireUser";
+import { resolveClaude } from "@/lib/settings/claude";
 import { extractLargestJpegFromPdf, extractLargestImageFromHtml } from "@/lib/extractImage";
 
 export const dynamic = "force-dynamic";
@@ -9,6 +11,12 @@ export const maxDuration = 60;
 const MAX_BYTES = 5 * 1024 * 1024; // 5MB
 
 export async function POST(req: Request) {
+  let userId: string;
+  try {
+    userId = await requireUser();
+  } catch (error) {
+    return toErrorResponse(error);
+  }
   let form: FormData;
   try {
     form = await req.formData();
@@ -71,7 +79,7 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "No text could be extracted from that file." }, { status: 400 });
   }
 
-  const result = await extractStructuredResume(rawText);
+  const result = await extractStructuredResume(rawText, await resolveClaude(userId));
   if (photo) {
     result.profile = { ...result.profile, photo };
   }

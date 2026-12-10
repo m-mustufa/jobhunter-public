@@ -11,7 +11,8 @@ import {
   saveRoleResearchBrief,
 } from "./roleResearch.server";
 
-const MODEL = process.env.ANTHROPIC_MODEL || "claude-sonnet-5";
+/** The signed-in user's own Claude key and chosen model (see lib/settings/claude.ts). */
+export type ClaudeCredentials = { apiKey: string; model: string };
 // 429 (rate-limited) is retried too, not just 5xx/529 — a rate-limit
 // response is exactly the kind of transient condition retrying resolves,
 // and previously it went straight to failure with no retry at all.
@@ -30,15 +31,9 @@ const WEB_SEARCH_TOOL = {
   type: "web_search_20250305",
   name: "web_search",
   max_uses: 1,
-  user_location: {
-    type: "approximate",
-    city: "Abu Dhabi",
-    region: "Abu Dhabi",
-    country: "AE",
-    timezone: "Asia/Dubai",
-  },
 } as const;
-const MODEL_PERFORMANCE_OPTIONS = MODEL.startsWith("claude-sonnet-5")
+function performanceOptions(model: string) {
+  return model.startsWith("claude-sonnet-5")
   ? {
       // CV tailoring is a bounded rewriting task. Medium effort with thinking
       // disabled keeps Sonnet's writing quality while avoiding a long hidden
@@ -47,6 +42,7 @@ const MODEL_PERFORMANCE_OPTIONS = MODEL.startsWith("claude-sonnet-5")
       thinking: { type: "disabled" },
     }
   : {};
+}
 
 export class LiveAnalysisError extends Error {
   status: number;
@@ -1791,7 +1787,7 @@ async function settleWithin<T>(promise: Promise<T>, timeoutMs: number, fallback:
 async function callClaude(
   job: Pick<Job, "title" | "company" | "location" | "description">,
   profile: Profile,
-  apiKey: string,
+  { apiKey, model }: ClaudeCredentials,
   promptOptions: BuildPromptOptions,
   timeoutMs: number
 ): Promise<ClaudeCallResult> {
@@ -1808,9 +1804,9 @@ async function callClaude(
           "anthropic-version": "2023-06-01",
         },
         body: JSON.stringify({
-          model: MODEL,
+          model,
           max_tokens: MAX_MODEL_TOKENS,
-          ...MODEL_PERFORMANCE_OPTIONS,
+          ...performanceOptions(model),
           system: SYSTEM,
           messages: [{ role: "user", content: buildPrompt(job, profile, promptOptions) }],
           ...(promptOptions.requestWebResearch ? { tools: [WEB_SEARCH_TOOL] } : {}),
@@ -1902,10 +1898,10 @@ async function callClaude(
 
 export async function analyzeJobForCandidate(
   job: Pick<Job, "title" | "company" | "location" | "description" | "id">,
-  profile: Profile
+  profile: Profile,
+  credentials: ClaudeCredentials | null
 ): Promise<Analysis> {
   const candidateProfile = sanitizeProfile(profile);
-  const key = process.env.ANTHROPIC_API_KEY;
   const masterCV = buildMasterCVMarkdown(candidateProfile);
 
   if (process.env.DEMO_MODE === "true") {
@@ -1918,11 +1914,8 @@ export async function analyzeJobForCandidate(
       },
     };
   }
-  if (!key) {
-    throw new LiveAnalysisError(
-      "Live tailoring is not configured. Add ANTHROPIC_API_KEY or explicitly enable demo mode.",
-      503
-    );
+  if (!credentials) {
+    throw new LiveAnalysisError("Add your Claude API key in Settings to tailor a CV.", 402);
   }
   if (normalizeSummaryText(job.description).length < MIN_FULL_JOB_DESCRIPTION_CHARS) {
     throw new LiveAnalysisError(
@@ -1947,7 +1940,7 @@ export async function analyzeJobForCandidate(
 
   try {
     try {
-      const firstResult = await callClaude(job, candidateProfile, key, firstOptions, 28_000);
+      const firstResult = await callClaude(job, candidateProfile, credentials, firstOptions, 28_000);
       failedResponse = JSON.stringify(firstResult.parsed, null, 1);
       if (!researchBrief && firstResult.webSearchRequests > 0) {
         researchBrief = await settleWithin(
@@ -1986,7 +1979,7 @@ export async function analyzeJobForCandidate(
     const correctedResult = await callClaude(
       job,
       candidateProfile,
-      key,
+      credentials,
       {
         requestWebResearch: false,
         correctionIssues,
