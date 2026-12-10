@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { clerkConfigured } from "@/lib/auth/mode";
 import { JobsResponse } from "@/lib/types";
 import { SAMPLE_JOBS } from "@/lib/sampleJobs";
 import { clearJobListingSnapshots } from "@/lib/jobListingStore.server";
@@ -33,6 +34,11 @@ function formatSyncWait(nextSyncAt: number | null): string {
 }
 
 export async function DELETE(req: Request) {
+  // The saved list is shared by every account until jobs are stored per user. One person
+  // clearing it would wipe it for everyone, so this is closed in accounts mode.
+  if (clerkConfigured()) {
+    return NextResponse.json({ error: "Clearing the shared listings is not available." }, { status: 403 });
+  }
   let body: unknown;
   try {
     body = await req.json();
