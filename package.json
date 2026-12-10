@@ -10,6 +10,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@clerk/nextjs": "^7.12.4",
     "@neondatabase/serverless": "^1.2.2",
     "@react-pdf/renderer": "^4.5.1",
     "@vercel/blob": "^2.6.1",
