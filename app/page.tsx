@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import AccountButton from "@/app/components/AccountButton";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Analysis, BatchItem, Job, JobsResponse, Profile, TailoredCVContent } from "@/lib/types";
 import { DEFAULT_MASTER_CV } from "@/lib/masterCV";
@@ -1331,6 +1332,13 @@ export default function Home() {
           >
             Profile & CV
           </Link>
+          <Link
+            href="/settings"
+            className="rounded-lg border border-line bg-raised px-3.5 py-2 text-sm text-soft transition hover:border-beacon/60 hover:text-bright"
+          >
+            Settings
+          </Link>
+          <AccountButton />
         </div>
       </header>
 
