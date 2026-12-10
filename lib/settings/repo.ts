@@ -2,6 +2,11 @@ import { decryptSecret, encryptSecret } from "@/lib/crypto/secretBox";
 import type { Db } from "@/lib/db/types";
 
 // Every function takes userId and scopes ALL SQL by it. Never add a query without `user_id`.
+//
+// Round trips to the database dominate latency, so each function uses as few statements as it
+// can (one where possible). A data-modifying CTE creates the user row and the row that
+// references it in the same statement.
+const ENSURE_USER_CTE = "WITH u AS (INSERT INTO users (id) VALUES ($1) ON CONFLICT (id) DO NOTHING)";
 
 export const LIMITS = { jsonBytes: 50_000, employers: 200, nameLen: 120 } as const;
 
@@ -36,11 +41,6 @@ function checkJson(name: string, value: unknown) {
   }
 }
 
-export async function ensureUser(db: Db, userId: string): Promise<void> {
-  await db.query("INSERT INTO users (id) VALUES ($1) ON CONFLICT (id) DO NOTHING", [userId]);
-  await db.query("INSERT INTO user_settings (user_id) VALUES ($1) ON CONFLICT (user_id) DO NOTHING", [userId]);
-}
-
 type Row = {
   profile: Record<string, unknown>;
   search_rules: Record<string, unknown>;
@@ -50,57 +50,65 @@ type Row = {
   claude_key_last4: string | null;
 };
 
-export async function getSettings(db: Db, userId: string): Promise<SettingsView> {
-  await ensureUser(db, userId);
-  const [r] = await db.query<Row>(
-    `SELECT profile, search_rules, preferences, linkedin_enabled, claude_model, claude_key_last4
-       FROM user_settings WHERE user_id = $1`,
-    [userId],
-  );
+function toView(r: Row | undefined): SettingsView {
   return {
-    profile: r.profile,
-    searchRules: r.search_rules,
-    preferences: r.preferences,
-    linkedinEnabled: r.linkedin_enabled,
-    claudeModel: r.claude_model,
-    claudeKeyMasked: r.claude_key_last4 ? `sk-…${r.claude_key_last4}` : null,
+    profile: r?.profile ?? {},
+    searchRules: r?.search_rules ?? {},
+    preferences: r?.preferences ?? {},
+    linkedinEnabled: r?.linkedin_enabled ?? false,
+    claudeModel: r?.claude_model ?? null,
+    claudeKeyMasked: r?.claude_key_last4 ? `sk-…${r.claude_key_last4}` : null,
   };
 }
 
+const SETTINGS_COLUMNS = "profile, search_rules, preferences, linkedin_enabled, claude_model, claude_key_last4";
+
+/** Read-only: a user who has never saved anything simply gets the defaults. One round trip. */
+export async function getSettings(db: Db, userId: string): Promise<SettingsView> {
+  const [r] = await db.query<Row>(`SELECT ${SETTINGS_COLUMNS} FROM user_settings WHERE user_id = $1`, [userId]);
+  return toView(r);
+}
+
 export async function saveSettings(db: Db, userId: string, input: SettingsInput): Promise<SettingsView> {
-  await ensureUser(db, userId);
   for (const k of ["profile", "searchRules", "preferences"] as const) {
     if (input[k] !== undefined) checkJson(k, input[k]);
   }
   if (input.claudeModel != null && (typeof input.claudeModel !== "string" || input.claudeModel.length > 100)) {
     throw new ValidationError("claudeModel is invalid");
   }
-  const sets: string[] = [];
-  const params: unknown[] = [userId];
-  const add = (col: string, val: unknown) => {
-    params.push(val);
-    sets.push(`${col} = $${params.length}`);
+  const cols: string[] = [];
+  const vals: unknown[] = [];
+  const set = (col: string, val: unknown) => {
+    cols.push(col);
+    vals.push(val);
   };
-  if (input.profile !== undefined) add("profile", JSON.stringify(input.profile));
-  if (input.searchRules !== undefined) add("search_rules", JSON.stringify(input.searchRules));
-  if (input.preferences !== undefined) add("preferences", JSON.stringify(input.preferences));
-  if (input.linkedinEnabled !== undefined) add("linkedin_enabled", Boolean(input.linkedinEnabled));
-  if (input.claudeModel !== undefined) add("claude_model", input.claudeModel);
+  if (input.profile !== undefined) set("profile", JSON.stringify(input.profile));
+  if (input.searchRules !== undefined) set("search_rules", JSON.stringify(input.searchRules));
+  if (input.preferences !== undefined) set("preferences", JSON.stringify(input.preferences));
+  if (input.linkedinEnabled !== undefined) set("linkedin_enabled", Boolean(input.linkedinEnabled));
+  if (input.claudeModel !== undefined) set("claude_model", input.claudeModel);
   if (input.claudeKey !== undefined) {
     if (input.claudeKey === null) {
-      add("claude_key_enc", null);
-      add("claude_key_last4", null);
+      set("claude_key_enc", null);
+      set("claude_key_last4", null);
     } else {
       const key = input.claudeKey.trim();
       if (!/^sk-ant-[\w-]{10,300}$/.test(key)) throw new ValidationError("That does not look like a Claude API key");
-      add("claude_key_enc", encryptSecret(key));
-      add("claude_key_last4", key.slice(-4));
+      set("claude_key_enc", encryptSecret(key));
+      set("claude_key_last4", key.slice(-4));
     }
   }
-  if (sets.length) {
-    await db.query(`UPDATE user_settings SET ${sets.join(", ")}, updated_at = now() WHERE user_id = $1`, params);
-  }
-  return getSettings(db, userId);
+  const insertCols = ["user_id", ...cols].join(", ");
+  const placeholders = ["$1", ...cols.map((_, i) => `$${i + 2}`)].join(", ");
+  const updates = [...cols.map((c) => `${c} = EXCLUDED.${c}`), "updated_at = now()"].join(", ");
+  const [r] = await db.query<Row>(
+    `${ENSURE_USER_CTE}
+     INSERT INTO user_settings (${insertCols}) VALUES (${placeholders})
+     ON CONFLICT (user_id) DO UPDATE SET ${updates}
+     RETURNING ${SETTINGS_COLUMNS}`,
+    [userId, ...vals],
+  );
+  return toView(r);
 }
 
 /** Server-side only: decrypts the user's own key for a Claude call. Returns null when none is set. */
@@ -126,24 +134,24 @@ export async function addEmployer(
   userId: string,
   e: { name: string; platform: string; config?: Record<string, unknown> },
 ): Promise<Employer> {
-  await ensureUser(db, userId);
   const name = e.name?.trim();
   const platform = e.platform?.trim();
   if (!name || name.length > LIMITS.nameLen || !platform || platform.length > 40) {
     throw new ValidationError("Employer name or platform is invalid");
   }
   checkJson("config", e.config ?? {});
-  const [{ count }] = await db.query<{ count: string }>(
-    "SELECT count(*) FROM user_employers WHERE user_id = $1",
-    [userId],
-  );
-  if (Number(count) >= LIMITS.employers) throw new ValidationError("Employer limit reached");
+  // The limit is checked inside the statement that inserts, so it cannot be raced past.
   const [row] = await db.query<Employer>(
-    `INSERT INTO user_employers (user_id, name, platform, config) VALUES ($1, $2, $3, $4)
+    `${ENSURE_USER_CTE}
+     INSERT INTO user_employers (user_id, name, platform, config)
+     SELECT $1, $2, $3, $4::jsonb
+     WHERE (SELECT count(*) FROM user_employers WHERE user_id = $1) < $5
+        OR EXISTS (SELECT 1 FROM user_employers WHERE user_id = $1 AND platform = $3 AND name = $2)
      ON CONFLICT (user_id, platform, name) DO UPDATE SET config = EXCLUDED.config
      RETURNING id, name, platform, config, enabled`,
-    [userId, name, platform, JSON.stringify(e.config ?? {})],
+    [userId, name, platform, JSON.stringify(e.config ?? {}), LIMITS.employers],
   );
+  if (!row) throw new ValidationError("Employer limit reached");
   return row;
 }
 

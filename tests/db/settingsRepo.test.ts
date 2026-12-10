@@ -106,3 +106,13 @@ describe("employers", () => {
     await expect(addEmployer(db, "A", { name: " ", platform: "lever" })).rejects.toBeInstanceOf(ValidationError);
   });
 });
+
+describe("employer limit", () => {
+  it("stops at the limit but still lets an existing employer be updated", async () => {
+    for (let i = 0; i < 200; i++) await addEmployer(db, "L", { name: `E${i}`, platform: "lever", config: { slug: `s${i}` } });
+    await expect(addEmployer(db, "L", { name: "One too many", platform: "lever" })).rejects.toBeInstanceOf(ValidationError);
+    const again = await addEmployer(db, "L", { name: "E5", platform: "lever", config: { slug: "changed" } });
+    expect(again.config).toEqual({ slug: "changed" });
+    expect(await listEmployers(db, "L")).toHaveLength(200);
+  }, 60_000);
+});
