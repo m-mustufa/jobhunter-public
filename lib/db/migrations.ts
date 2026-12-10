@@ -33,4 +33,36 @@ export const MIGRATIONS: ReadonlyArray<{ id: string; sql: string }> = [
       CREATE INDEX user_employers_user_idx ON user_employers (user_id);
     `,
   },
+  {
+    id: "002_shared_crawl",
+    sql: `
+      CREATE TABLE crawl_targets (
+        key text PRIMARY KEY,
+        adapter text NOT NULL,
+        config jsonb NOT NULL,
+        last_started_at timestamptz,
+        last_finished_at timestamptz,
+        last_ok boolean,
+        last_error text,
+        last_count integer,
+        incomplete boolean NOT NULL DEFAULT false
+      );
+
+      CREATE TABLE postings (
+        target_key text NOT NULL REFERENCES crawl_targets(key) ON DELETE CASCADE,
+        external_id text NOT NULL,
+        title text NOT NULL,
+        location text NOT NULL DEFAULT '',
+        location_unknown boolean NOT NULL DEFAULT false,
+        apply_link text,
+        posted_at timestamptz,
+        first_seen_at timestamptz NOT NULL DEFAULT now(),
+        last_seen_at timestamptz NOT NULL DEFAULT now(),
+        missed integer NOT NULL DEFAULT 0,
+        description text,
+        PRIMARY KEY (target_key, external_id)
+      );
+      CREATE INDEX postings_posted_idx ON postings (target_key, posted_at);
+    `,
+  },
 ];
