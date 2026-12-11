@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { requireUser, toErrorResponse } from "@/lib/auth/requireUser";
 import { getReadyDb } from "@/lib/db/ready";
+import { limitOrNull } from "@/lib/rateLimit.server";
 import { ValidationError } from "@/lib/settings/repo";
 import { loadSettings, updateSettings } from "@/lib/settings/service";
 
@@ -23,6 +24,8 @@ export async function GET() {
 export async function PUT(req: Request) {
   try {
     const userId = await requireUser();
+    const limited = await limitOrNull(userId, "settingsWrite");
+    if (limited) return limited;
     const body = await req.json().catch(() => null);
     return NextResponse.json(await updateSettings(await getReadyDb(), userId, body));
   } catch (err) {

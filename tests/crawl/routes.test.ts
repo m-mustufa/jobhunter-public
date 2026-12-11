@@ -191,3 +191,16 @@ describe("/api/cron/sync", () => {
     expect(await (await cronPost(auth("s3cret-value"))).json()).toMatchObject({ ran: false, crawled: 0 });
   });
 });
+
+describe("rate limits on the routes", () => {
+  it("answers 429 with Retry-After once refreshes pass the hourly limit, per user", async () => {
+    h.list.mockResolvedValue(listOf([posting("1", "Manager", "Abu Dhabi")]));
+    await setup("alice", {});
+    let last: Response | null = null;
+    for (let i = 0; i < 41; i++) last = await getJobs(req("/api/jobs?refresh=1"));
+    expect(last!.status).toBe(429);
+    expect(Number(last!.headers.get("retry-after"))).toBeGreaterThan(0);
+    h.user = "bob";
+    expect((await getJobs(req("/api/jobs?refresh=1"))).status).toBe(200);
+  });
+});

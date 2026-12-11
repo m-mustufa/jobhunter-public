@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { requireUser, toErrorResponse } from "@/lib/auth/requireUser";
+import { limitOrNull } from "@/lib/rateLimit.server";
 import { getReadyDb } from "@/lib/db/ready";
 import { loadUserJobs, refreshForUser } from "@/lib/crawl/service";
 import { ADAPTERS } from "@/lib/freeJobs/adapters";
@@ -26,6 +27,10 @@ export async function GET(req: Request) {
   const { searchParams } = new URL(req.url);
   const keyword = (searchParams.get("keyword") || "").trim().toLowerCase();
   const forceRefresh = searchParams.get("refresh") === "1";
+  if (forceRefresh) {
+    const limited = await limitOrNull(userId, "refresh");
+    if (limited) return limited;
+  }
 
   if (searchParams.get("source") === "linkedin") {
     const res: JobsResponse = {

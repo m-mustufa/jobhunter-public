@@ -9,8 +9,8 @@ export class UnauthorizedError extends Error {
   }
 }
 
-/** Id used for the single user in password (self-hosted) mode. */
-export const LOCAL_USER_ID = "local";
+export { LOCAL_USER_ID } from "./localUser";
+import { LOCAL_USER_ID } from "./localUser";
 
 /**
  * The signed-in user's id. Every API route that touches user data must call this and pass

@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { requireUser, toErrorResponse } from "@/lib/auth/requireUser";
+import { limitOrNull } from "@/lib/rateLimit.server";
 import { getReadyDb } from "@/lib/db/ready";
 import { getJobDescription } from "@/lib/crawl/service";
 import { ADAPTERS } from "@/lib/freeJobs/adapters";
@@ -10,11 +11,14 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 30;
 
 export async function GET(req: Request) {
+  let userId: string;
   try {
-    await requireUser();
+    userId = await requireUser();
   } catch (error) {
     return toErrorResponse(error);
   }
+  const limited = await limitOrNull(userId, "description");
+  if (limited) return limited;
   const id = new URL(req.url).searchParams.get("id")?.trim();
   if (!id) return NextResponse.json({ error: "A job id is required." }, { status: 400 });
   try {

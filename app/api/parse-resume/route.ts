@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { extractStructuredResume } from "@/lib/parseResume";
 import { requireUser, toErrorResponse } from "@/lib/auth/requireUser";
+import { limitOrNull } from "@/lib/rateLimit.server";
 import { resolveClaude } from "@/lib/settings/claude";
 import { extractLargestJpegFromPdf, extractLargestImageFromHtml } from "@/lib/extractImage";
 
@@ -17,6 +18,8 @@ export async function POST(req: Request) {
   } catch (error) {
     return toErrorResponse(error);
   }
+  const limited = await limitOrNull(userId, "parseResume");
+  if (limited) return limited;
   let form: FormData;
   try {
     form = await req.formData();

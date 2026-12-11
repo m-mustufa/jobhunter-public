@@ -3,7 +3,7 @@ import { NextFetchEvent, NextRequest, NextResponse } from "next/server";
 import { clerkConfigured } from "@/lib/auth/mode";
 import { passwordGate } from "@/lib/auth/passwordGate";
 
-const isPublic = createRouteMatcher(["/sign-in(.*)", "/sign-up(.*)"]);
+const isPublic = createRouteMatcher(["/sign-in(.*)", "/sign-up(.*)", "/privacy", "/terms"]);
 
 const clerkGate = clerkMiddleware(async (auth, req) => {
   if (isPublic(req)) return;
