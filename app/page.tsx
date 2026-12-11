@@ -1546,7 +1546,15 @@ export default function Home() {
 
           {searched && !searching && !scoringPending && filteredItems.length === 0 && (
             <div className="rounded-xl border border-line bg-surface p-6 text-soft">
-              {items.length === 0
+              {items.length === 0 && (sampleNote ?? "").includes("Add employers") ? (
+                <div className="space-y-2">
+                  <p className="text-bright">You are not following any employers yet.</p>
+                  <p>
+                    Add the career sites you want in{" "}
+                    <Link href="/settings" className="text-beacon underline">Settings</Link>, then press Refresh.
+                  </p>
+                </div>
+              ) : items.length === 0
                 ? listingsCleared
                   ? "No saved listings. Click Refresh listings to fetch fresh jobs."
                 : linkedinOnly

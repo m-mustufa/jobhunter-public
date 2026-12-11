@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import AccountButton from "@/app/components/AccountButton";
 import MultiSelect from "@/app/components/MultiSelect";
+import Toast from "@/app/components/Toast";
 import { EXCLUDE_SUGGESTIONS, FIELD_SUGGESTIONS, PLACES, TITLE_SUGGESTIONS } from "@/lib/data/suggestions";
 import { CLAUDE_MODELS } from "@/lib/settings/models";
 import type { SettingsDto } from "@/lib/settings/service";
@@ -104,11 +105,7 @@ export default function SettingsPage() {
 
       <h1 className="mb-6 font-display text-3xl font-semibold tracking-tight text-bright">Settings</h1>
 
-      {msg && (
-        <div role="status" className={`mb-6 rounded-lg border px-4 py-3 text-sm ${msg.ok ? "border-beacon/40 text-bright" : "border-red-500/50 text-red-300"}`}>
-          {msg.text}
-        </div>
-      )}
+      <Toast message={msg} onClose={() => setMsg(null)} />
 
       {!rules || !data ? (
         <p className="text-soft">Loading…</p>
