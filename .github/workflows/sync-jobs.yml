@@ -27,6 +27,12 @@ jobs:
           CRON_SECRET: ${{ secrets.CRON_SECRET }}
           APP_URL: ${{ secrets.APP_URL }}
         run: |
+          # Until the site is deployed and both secrets are set, skip quietly instead of
+          # failing (a failed run emails the repository owner every time).
+          if [ -z "$CRON_SECRET" ] || [ -z "$APP_URL" ]; then
+            echo "::notice::CRON_SECRET or APP_URL is not set; skipping the sync."
+            exit 0
+          fi
           curl --fail-with-body --silent --show-error --max-time 100 \
             -X POST \
             -H "Authorization: Bearer $CRON_SECRET" \
