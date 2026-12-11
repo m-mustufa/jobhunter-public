@@ -65,4 +65,15 @@ export const MIGRATIONS: ReadonlyArray<{ id: string; sql: string }> = [
       CREATE INDEX postings_posted_idx ON postings (target_key, posted_at);
     `,
   },
+  {
+    id: "003_rate_limits",
+    sql: `
+      CREATE TABLE rate_limits (
+        key text NOT NULL,
+        window_start timestamptz NOT NULL,
+        count integer NOT NULL DEFAULT 0,
+        PRIMARY KEY (key, window_start)
+      )
+    `,
+  },
 ];

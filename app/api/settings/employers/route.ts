@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { requireUser, toErrorResponse } from "@/lib/auth/requireUser";
 import { getReadyDb } from "@/lib/db/ready";
+import { limitOrNull } from "@/lib/rateLimit.server";
 import { ValidationError } from "@/lib/settings/repo";
 import { addEmployerFromUrl, removeUserEmployer } from "@/lib/settings/service";
 
@@ -14,6 +15,8 @@ function fail(err: unknown) {
 export async function POST(req: Request) {
   try {
     const userId = await requireUser();
+    const limited = await limitOrNull(userId, "employerAdd");
+    if (limited) return limited;
     const body = (await req.json().catch(() => null)) as { name?: unknown; url?: unknown } | null;
     if (typeof body?.name !== "string" || typeof body?.url !== "string") {
       throw new ValidationError("name and url are required");

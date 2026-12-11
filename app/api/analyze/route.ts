@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { analyzeJobForCandidate, LiveAnalysisError } from "@/lib/analyzeJob";
 import { requireUser, toErrorResponse } from "@/lib/auth/requireUser";
+import { limitOrNull } from "@/lib/rateLimit.server";
 import { resolveClaude } from "@/lib/settings/claude";
 
 export const dynamic = "force-dynamic";
@@ -13,6 +14,8 @@ export async function POST(req: Request) {
   } catch (error) {
     return toErrorResponse(error);
   }
+  const limited = await limitOrNull(userId, "analyze");
+  if (limited) return limited;
   let body: any;
   try {
     body = await req.json();
