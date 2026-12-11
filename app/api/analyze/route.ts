@@ -1,10 +1,18 @@
 import { NextResponse } from "next/server";
 import { analyzeJobForCandidate, LiveAnalysisError } from "@/lib/analyzeJob";
+import { requireUser, toErrorResponse } from "@/lib/auth/requireUser";
+import { resolveClaude } from "@/lib/settings/claude";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
 export async function POST(req: Request) {
+  let userId: string;
+  try {
+    userId = await requireUser();
+  } catch (error) {
+    return toErrorResponse(error);
+  }
   let body: any;
   try {
     body = await req.json();
@@ -21,7 +29,7 @@ export async function POST(req: Request) {
   }
 
   try {
-    const analysis = await analyzeJobForCandidate(job, profile);
+    const analysis = await analyzeJobForCandidate(job, profile, await resolveClaude(userId));
     return NextResponse.json(analysis);
   } catch (error) {
     console.error("Live CV tailoring failed", error);

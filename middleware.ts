@@ -1,30 +1,25 @@
-import { NextRequest, NextResponse } from "next/server";
-import { AUTH_COOKIE, authCookieOptions, checkSession, sessionToken } from "@/lib/siteAuth";
+import { clerkMiddleware, createRouteMatcher } from "@clerk/nextjs/server";
+import { NextFetchEvent, NextRequest, NextResponse } from "next/server";
+import { clerkConfigured } from "@/lib/auth/mode";
+import { passwordGate } from "@/lib/auth/passwordGate";
 
-export async function middleware(req: NextRequest) {
-  const sitePassword = process.env.SITE_PASSWORD;
-  // No password configured: local dev stays open, but production refuses to
-  // serve rather than quietly running the whole site (and its paid API routes)
-  // without a gate.
-  if (!sitePassword) {
-    if (process.env.NODE_ENV === "production") {
-      return new NextResponse("SITE_PASSWORD is not set", { status: 503 });
-    }
-    return NextResponse.next();
+const isPublic = createRouteMatcher(["/sign-in(.*)", "/sign-up(.*)"]);
+
+const clerkGate = clerkMiddleware(async (auth, req) => {
+  if (isPublic(req)) return;
+  const { userId } = await auth();
+  if (userId) return;
+  // API callers get a 401; people get sent to sign in.
+  if (req.nextUrl.pathname.startsWith("/api/")) {
+    return NextResponse.json({ error: "Sign in required" }, { status: 401 });
   }
+  const url = new URL("/sign-in", req.url);
+  return NextResponse.redirect(url);
+});
 
-  const session = await checkSession(req.cookies.get(AUTH_COOKIE)?.value, sitePassword);
-  if (session === "valid") return NextResponse.next();
-  if (session === "legacy") {
-    // Signed in before the cookie held a token instead of the password: let them
-    // through and replace the cookie, so nobody has to sign in again.
-    const response = NextResponse.next();
-    response.cookies.set(AUTH_COOKIE, await sessionToken(sitePassword), authCookieOptions());
-    return response;
-  }
-
-  const loginUrl = new URL("/login", req.url);
-  return NextResponse.redirect(loginUrl);
+export async function middleware(req: NextRequest, event?: NextFetchEvent): Promise<NextResponse> {
+  if (clerkConfigured()) return (await clerkGate(req, event as NextFetchEvent)) as NextResponse;
+  return passwordGate(req);
 }
 
 export const config = {

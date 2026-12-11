@@ -1,7 +1,7 @@
 import { Profile } from "./types";
 import { sanitizeProfile, DEFAULT_CV_TEMPLATE } from "./profile";
 
-const MODEL = process.env.ANTHROPIC_MODEL || "claude-sonnet-5";
+import type { ClaudeCredentials } from "./analyzeJob";
 
 const SYSTEM = `You turn raw, messily-extracted resume text into a single
 structured profile. Preserve every fact in the source text truthfully — do
@@ -82,8 +82,11 @@ function buildDemoProfileExtraction(rawText: string, note: string): ExtractedPro
   };
 }
 
-export async function extractStructuredResume(rawText: string): Promise<ExtractedProfile> {
-  const key = process.env.ANTHROPIC_API_KEY;
+export async function extractStructuredResume(
+  rawText: string,
+  credentials: ClaudeCredentials | null
+): Promise<ExtractedProfile> {
+  const key = credentials?.apiKey;
   if (process.env.DEMO_MODE === "true") {
     return buildDemoProfileExtraction(
       rawText,
@@ -93,7 +96,7 @@ export async function extractStructuredResume(rawText: string): Promise<Extracte
   if (!key) {
     return buildDemoProfileExtraction(
       rawText,
-      "No ANTHROPIC_API_KEY configured — only contact details (name, email, phone, LinkedIn) could be extracted automatically. Add a key to also extract Summary, Skills, Experience, and Education, or fill them in yourself below."
+      "No Claude API key set — only contact details (name, email, phone, LinkedIn) could be extracted automatically. Add your key in Settings to also extract Summary, Skills, Experience, and Education, or fill them in yourself below."
     );
   }
 
@@ -106,7 +109,7 @@ export async function extractStructuredResume(rawText: string): Promise<Extracte
         "anthropic-version": "2023-06-01",
       },
       body: JSON.stringify({
-        model: MODEL,
+        model: credentials!.model,
         max_tokens: 8000,
         system: SYSTEM,
         messages: [{ role: "user", content: buildPrompt(rawText) }],

@@ -1,13 +1,17 @@
 import { NextResponse } from "next/server";
 import { timingSafeEqual } from "node:crypto";
-import { runScheduledSync } from "@/lib/freeJobs.server";
-import { runScheduledLinkedInSync } from "@/lib/linkedinListings.server";
+import { getReadyDb } from "@/lib/db/ready";
+import { crawlAllDue } from "@/lib/crawl/service";
+import { ADAPTERS } from "@/lib/freeJobs/adapters";
 
-// Called on a schedule (see .github/workflows/sync-jobs.yml) so the saved list
-// is refreshed while nobody has the app open. It sits outside the site-password
-// gate (middleware.ts), so it proves itself with a shared secret instead.
+// Called on a schedule (see .github/workflows/sync-jobs.yml) so saved listings stay fresh while
+// nobody has the app open. It sits outside the sign-in gate (middleware.ts), so it proves itself
+// with a shared secret instead.
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
+
+const CRON_COOLDOWN_MS = 3 * 60 * 60_000; // re-read a site at most every 3 hours
+const CRON_LIMIT = 60; // sites per run, oldest first, so every site gets its turn
 
 function authorised(req: Request): boolean {
   const secret = process.env.CRON_SECRET;
@@ -18,32 +22,24 @@ function authorised(req: Request): boolean {
 }
 
 async function handle(req: Request) {
-  if (!process.env.CRON_SECRET) {
-    return NextResponse.json({ error: "CRON_SECRET is not configured." }, { status: 503 });
-  }
-  if (!authorised(req)) {
-    return NextResponse.json({ error: "Unauthorised." }, { status: 401 });
-  }
+  if (!process.env.CRON_SECRET) return NextResponse.json({ error: "CRON_SECRET is not configured." }, { status: 503 });
+  if (!authorised(req)) return NextResponse.json({ error: "Unauthorised." }, { status: 401 });
+  const startedAt = Date.now();
   try {
-    // The two lists read different sites, so they run side by side. LinkedIn
-    // only reads when its saved list is several hours old, and a LinkedIn
-    // failure or block never affects the career-site sync.
-    const [sites, linkedin] = await Promise.allSettled([runScheduledSync(), runScheduledLinkedInSync()]);
-    if (sites.status === "rejected") throw sites.reason;
-    if (linkedin.status === "rejected") {
-      console.warn("scheduled LinkedIn sync failed", linkedin.reason);
-    }
+    const { outcomes, skipped } = await crawlAllDue(await getReadyDb(), ADAPTERS, AbortSignal.timeout(50_000), {
+      cooldownMs: CRON_COOLDOWN_MS,
+      limit: CRON_LIMIT,
+    });
     return NextResponse.json({
-      ...sites.value,
-      linkedin:
-        linkedin.status === "fulfilled"
-          ? linkedin.value
-          : { ran: false, reason: linkedin.reason instanceof Error ? linkedin.reason.message : "failed" },
+      ran: outcomes.length > 0,
+      crawled: outcomes.length,
+      failed: outcomes.filter((o) => !o.ok).length,
+      skipped,
+      durationMs: Date.now() - startedAt,
     });
   } catch (error) {
-    const message = error instanceof Error ? error.message : "The sync failed.";
     console.error("scheduled sync failed", error);
-    return NextResponse.json({ error: message }, { status: 500 });
+    return NextResponse.json({ error: error instanceof Error ? error.message : "The sync failed." }, { status: 500 });
   }
 }
 

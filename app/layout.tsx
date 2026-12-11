@@ -1,4 +1,6 @@
 import type { Metadata } from "next";
+import { ClerkProvider } from "@clerk/nextjs";
+import { clerkConfigured } from "@/lib/auth/mode";
 import "./globals.css";
 
 const TITLE = "JobHunter — AI application agent";
@@ -31,9 +33,10 @@ export default function RootLayout({
 }: {
   children: React.ReactNode;
 }) {
-  return (
+  const page = (
     <html lang="en">
       <body>{children}</body>
     </html>
   );
+  return clerkConfigured() ? <ClerkProvider>{page}</ClerkProvider> : page;
 }

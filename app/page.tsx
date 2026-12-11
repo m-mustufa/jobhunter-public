@@ -1,13 +1,14 @@
 "use client";
 
 import Link from "next/link";
+import AccountButton from "@/app/components/AccountButton";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Analysis, BatchItem, Job, JobsResponse, Profile, TailoredCVContent } from "@/lib/types";
 import { DEFAULT_MASTER_CV } from "@/lib/masterCV";
 import { DEFAULT_PROFILE, sanitizeProfile } from "@/lib/profile";
 import { getJobRecommendation } from "@/lib/jobRecommendation";
 import { getEmployerPriority, getJobFreshnessRank } from "@/lib/employerPriority";
-import { FUNCTIONAL_DOMAINS, matchFunctionalDomain, matchTargetTitle } from "@/lib/targetRoles";
+import { DEFAULT_SEARCH_RULES, describeRules, matchesTitle, type SearchRules } from "@/lib/settings/searchRules";
 import {
   loadJSON,
   removeJSON,
@@ -28,7 +29,6 @@ import { TabBtn } from "@/app/components/ui";
 import { A4DocumentPreview } from "@/app/components/A4DocumentPreview";
 
 const PAGE_SIZE = 10;
-const OTHER = "Other";
 
 interface JobsCache {
   jobs: Job[];
@@ -390,6 +390,9 @@ async function fetchRecommendations(
 export default function Home() {
   const [keyword, setKeyword] = useState("");
   const [items, setItems] = useState<BatchItem[]>([]);
+  // The user's own search rules (Settings): they drive the headline and the filter lists.
+  const [rules, setRules] = useState<SearchRules>(DEFAULT_SEARCH_RULES);
+  const [rulesLoaded, setRulesLoaded] = useState(false);
   const [searching, setSearching] = useState(false);
   const [sampleNote, setSampleNote] = useState<string | null>(null);
   const [searched, setSearched] = useState(false);
@@ -438,6 +441,14 @@ export default function Home() {
   // The Claude call and the job load are intentionally modal: prevent
   // scrolling, pointer interaction, and keyboard focus from reaching the page
   // until they end.
+  useEffect(() => {
+    fetch("/api/settings")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => data?.searchRules && setRules(data.searchRules))
+      .catch(() => undefined)
+      .finally(() => setRulesLoaded(true));
+  }, []);
+
   useEffect(() => {
     if (!uiLocked) return;
 
@@ -1138,17 +1149,13 @@ export default function Home() {
   const formatLabel =
     profile.cvFormat === "pdf" ? "PDF" : profile.cvFormat === "docx" ? "DOCX" : "PDF + DOCX";
 
-  const titleOptions = useMemo(() => {
-    const set = new Set<string>();
-    for (const it of items) set.add(matchTargetTitle(it.job.title) || OTHER);
-    return [...set].sort();
-  }, [items]);
-
-  const domainOptions = useMemo(() => {
-    const set = new Set<string>();
-    for (const it of items) set.add(matchFunctionalDomain(it.job.title) || OTHER);
-    return FUNCTIONAL_DOMAINS.map((d) => d.domain).filter((d) => set.has(d)).concat(set.has(OTHER) ? [OTHER] : []);
-  }, [items]);
+  // The filter lists are the user's own titles and fields from Settings.
+  const titleOptions = rules.titles;
+  const domainOptions = rules.fields;
+  const titleMatches = (job: { title: string }, option: string) =>
+    matchesTitle(job.title, { ...rules, titles: [option], excludeWords: [] });
+  const fieldMatches = (job: { title: string; company: string }, option: string) =>
+    matchesTitle(`${job.title} ${job.company}`, { ...rules, titles: [option], excludeWords: [] });
 
   // Listings come without descriptions, and the Recommended score reads them,
   // so for those jobs the server scores them (same function) and sends back
@@ -1243,18 +1250,14 @@ export default function Home() {
   const filteredItems = useMemo(() => {
     const filtered = items.filter((item) => {
       const recommendation = recommendations.get(item.job.id);
-      const titleOk =
-        titleFilter === "all" ||
-        (matchTargetTitle(item.job.title) || OTHER) === titleFilter;
-      const fieldOk =
-        fieldFilter === "all" ||
-        (matchFunctionalDomain(item.job.title) || OTHER) === fieldFilter;
+      const titleOk = titleFilter === "all" || titleMatches(item.job, titleFilter);
+      const fieldOk = fieldFilter === "all" || fieldMatches(item.job, fieldFilter);
       const recommendedOk = !recommendedOnly || recommendation?.recommended === true;
       return titleOk && fieldOk && recommendedOk;
     });
     // Always newest first, whatever the source; Recommended only narrows the list.
     return sortItemsByPostedDate(filtered);
-  }, [items, profile, titleFilter, fieldFilter, recommendedOnly, recommendations]);
+  }, [items, profile, titleFilter, fieldFilter, recommendedOnly, recommendations, rules]);
 
   // The first job is selected before the server's Recommended scores arrive,
   // so the list can reorder under it. If the user has not picked a job
@@ -1331,6 +1334,13 @@ export default function Home() {
           >
             Profile & CV
           </Link>
+          <Link
+            href="/settings"
+            className="rounded-lg border border-line bg-raised px-3.5 py-2 text-sm text-soft transition hover:border-beacon/60 hover:text-bright"
+          >
+            Settings
+          </Link>
+          <AccountButton />
         </div>
       </header>
 
@@ -1340,12 +1350,18 @@ export default function Home() {
           Live application agent
         </p>
         <h1 className="font-display text-3xl font-semibold leading-tight tracking-tight text-bright sm:text-4xl">
-          Every open vacancy in Abu Dhabi. Tailored CVs for all of them.
+          {describeRules(rules).headline}
         </h1>
-        <p className="mt-3 max-w-l text-soft">
-          One click searches VP-through-Team-Lead roles across Abu Dhabi, highlights
-          recommended opportunities & tailors a real CV + cover letter for any role.
-        </p>
+        <p className="mt-3 max-w-l text-soft">{describeRules(rules).sub}</p>
+        {rulesLoaded && !rules.locations.length && !rules.titles.length && (
+          <p className="mt-3 text-sm text-soft">
+            New here?{" "}
+            <Link href="/settings" className="text-beacon underline">
+              Set your locations, titles and employers in Settings
+            </Link>{" "}
+            to get your own job list.
+          </p>
+        )}
 
       </section>
 
@@ -1780,7 +1796,7 @@ function ListHint() {
         Waiting
       </div>
       <p className="mt-2 text-soft">
-        Refresh listings to pull open Abu Dhabi vacancies, see recommended roles first,
+        Refresh listings to pull open vacancies from your employers, see recommended roles first,
         and tailor a CV for any job you choose.
       </p>
     </div>
