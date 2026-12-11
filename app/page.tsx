@@ -7,7 +7,6 @@ import { Analysis, BatchItem, Job, JobsResponse, Profile, TailoredCVContent } fr
 import { DEFAULT_MASTER_CV } from "@/lib/masterCV";
 import { DEFAULT_PROFILE, sanitizeProfile } from "@/lib/profile";
 import { getJobRecommendation } from "@/lib/jobRecommendation";
-import { getEmployerPriority, getJobFreshnessRank } from "@/lib/employerPriority";
 import { DEFAULT_SEARCH_RULES, describeRules, matchesTitle, type SearchRules } from "@/lib/settings/searchRules";
 import {
   loadJSON,
@@ -78,12 +77,14 @@ interface TailoredAnalysisCache {
 const TAILORED_ANALYSIS_CACHE_VERSION = 2;
 const MAX_SAVED_ANALYSES = 30;
 
-const EMPLOYER_TIER_RANK = {
-  "government-gre": 4,
-  "large-established": 3,
-  established: 2,
-  other: 1,
-} as const;
+// A listing proven to be inside the 30-day window leads; undated ones stay visible but cannot
+// outrank a dated current one.
+const CURRENT_LISTING_WINDOW_MS = 30 * 86_400_000;
+function freshnessRank(postedAt: string | null, now: number): number {
+  const timestamp = postedTimestamp(postedAt, now);
+  if (timestamp === 0) return 1;
+  return timestamp >= now - CURRENT_LISTING_WINDOW_MS ? 2 : 0;
+}
 
 function createAnalysisSignature(value: unknown): string {
   return JSON.stringify(value);
@@ -218,14 +219,10 @@ function rankBatchItems(
     );
   const now = Date.now();
 
-  // Each job's freshness, employer tier and date are worked out once, not on
-  // every comparison: matching an employer against the registries is the slow
-  // part, and sorting a few hundred jobs repeats it thousands of times (it
-  // made the list lag after every load and filter change).
+  // Each job's freshness and date are worked out once, not on every comparison.
   const keyed = items.map((item) => ({
     item,
-    freshness: getJobFreshnessRank(item.job, now),
-    tier: EMPLOYER_TIER_RANK[getEmployerPriority(item.job).tier],
+    freshness: freshnessRank(item.job.postedAt, now),
     posted: postedTimestamp(item.job.postedAt, now),
   }));
 
@@ -233,9 +230,6 @@ function rankBatchItems(
     .sort((a, b) => {
       const freshnessDifference = b.freshness - a.freshness;
       if (freshnessDifference) return freshnessDifference;
-
-      const employerTierDifference = b.tier - a.tier;
-      if (employerTierDifference) return employerTierDifference;
 
       const recommendationA = recommendations.get(a.item.job.id);
       const recommendationB = recommendations.get(b.item.job.id);
