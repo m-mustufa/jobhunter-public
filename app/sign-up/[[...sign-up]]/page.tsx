@@ -1,9 +1,13 @@
 import { SignUp } from "@clerk/nextjs";
+import AuthShell from "@/app/components/AuthShell";
+import { clerkAppearance } from "@/lib/auth/clerkAppearance";
+
+export const metadata = { title: "Create your account" };
 
 export default function SignUpPage() {
   return (
-    <main className="flex min-h-screen items-center justify-center p-6">
-      <SignUp />
-    </main>
+    <AuthShell>
+      <SignUp appearance={clerkAppearance} />
+    </AuthShell>
   );
 }
