@@ -169,7 +169,7 @@ export default function SettingsPage() {
               <input type="checkbox" className="mt-1" checked={linkedin} onChange={(e) => setLinkedin(e.target.checked)} />
               <span>
                 Also search LinkedIn
-                <span className="block text-xs text-soft/70">Reads LinkedIn&apos;s public search. LinkedIn&apos;s terms restrict automated access, so this is optional and at your own risk.</span>
+                <span className="block text-xs text-soft/70">Reads LinkedIn&apos;s public search for your titles and countries, every few hours. LinkedIn&apos;s terms restrict automated access, so this is optional and at your own risk.</span>
               </span>
             </label>
           </section>

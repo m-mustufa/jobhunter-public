@@ -29,8 +29,9 @@ export async function POST(req: Request) {
   }
   const profile = sanitizeProfile({ ...body.profile, photo: "" });
   const db = await getReadyDb();
-  const rules = normalizeSearchRules((await getSettings(db, userId)).searchRules);
-  const { jobs } = await loadUserJobs(db, userId, rules);
+  const settings = await getSettings(db, userId);
+  const rules = normalizeSearchRules(settings.searchRules);
+  const { jobs } = await loadUserJobs(db, userId, rules, { linkedin: settings.linkedinEnabled });
 
   const keys = [...new Set(jobs.map((j) => parseJobId(j.id)?.key).filter((k): k is string => !!k))];
   const texts = keys.length

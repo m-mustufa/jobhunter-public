@@ -38,10 +38,10 @@ export async function crawlTarget(
     if (list.length) {
       const seenAt = now.toISOString();
       await db.query(
-        `INSERT INTO postings (target_key, external_id, title, location, location_unknown, apply_link, posted_at, description, first_seen_at, last_seen_at, missed)
-         SELECT $1, t.ext, t.title, t.loc, t.unk, t.link, t.posted::timestamptz, t.descr, $2::timestamptz, $2::timestamptz, 0
-           FROM unnest($3::text[], $4::text[], $5::text[], $6::boolean[], $7::text[], $8::text[], $9::text[])
-                AS t(ext, title, loc, unk, link, posted, descr)
+        `INSERT INTO postings (target_key, external_id, title, location, location_unknown, apply_link, posted_at, description, company, first_seen_at, last_seen_at, missed)
+         SELECT $1, t.ext, t.title, t.loc, t.unk, t.link, t.posted::timestamptz, t.descr, t.comp, $2::timestamptz, $2::timestamptz, 0
+           FROM unnest($3::text[], $4::text[], $5::text[], $6::boolean[], $7::text[], $8::text[], $9::text[], $10::text[])
+                AS t(ext, title, loc, unk, link, posted, descr, comp)
          ON CONFLICT (target_key, external_id) DO UPDATE SET
            title = EXCLUDED.title,
            location = CASE WHEN EXCLUDED.location_unknown THEN postings.location ELSE EXCLUDED.location END,
@@ -49,6 +49,7 @@ export async function crawlTarget(
            apply_link = EXCLUDED.apply_link,
            posted_at = COALESCE(EXCLUDED.posted_at, postings.posted_at),
            description = COALESCE(EXCLUDED.description, postings.description),
+           company = COALESCE(EXCLUDED.company, postings.company),
            last_seen_at = EXCLUDED.last_seen_at,
            missed = 0`,
         [
@@ -61,6 +62,7 @@ export async function crawlTarget(
           list.map((c) => c.applyLink || null),
           list.map((c) => c.postedAt || null),
           list.map((c) => (c.description ? c.description.slice(0, MAX_DESCRIPTION_CHARS) : null)),
+          list.map((c) => c.company?.trim() || null),
         ],
       );
       if (!incomplete) {

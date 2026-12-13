@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import type { FreeJobSource } from "@/lib/freeJobs/types";
+import { COUNTRY_SOURCES, LINKEDIN_WORLDWIDE_GEO_ID } from "@/lib/data/countries";
 import type { SearchRules } from "@/lib/settings/searchRules";
 
 // A crawl target is one career-site search that every user who follows it shares: the employer's
@@ -42,4 +43,31 @@ export function targetsFor(employer: { platform: string; config: Record<string, 
 /** What an adapter needs to run a target. */
 export function sourceFor(target: CrawlTarget, employer: string): FreeJobSource {
   return { ...target.config, id: target.key, employer } as FreeJobSource;
+}
+
+export const MAX_LINKEDIN_TITLES = 3;
+export const MAX_LINKEDIN_COUNTRIES = 5;
+
+/**
+ * LinkedIn searches a user needs: each of their first few titles in each chosen country (or
+ * worldwide). Two users with the same title and country share one target. Worldwide mode ignores
+ * the countries, to match the jobs page.
+ */
+export function linkedinTargetsFor(rules: SearchRules): CrawlTarget[] {
+  const places: Array<{ geoId?: string; location?: string }> = rules.worldwide
+    ? [{ geoId: LINKEDIN_WORLDWIDE_GEO_ID }]
+    : rules.countries.slice(0, MAX_LINKEDIN_COUNTRIES).map((country) => {
+        const geoId = COUNTRY_SOURCES[country]?.linkedinGeoId;
+        return geoId ? { geoId } : { location: country };
+      });
+  // No titles: one broad search per place rather than none.
+  const keywords = rules.titles.length ? rules.titles.slice(0, MAX_LINKEDIN_TITLES) : [""];
+  const targets = new Map<string, CrawlTarget>();
+  for (const place of places) {
+    for (const k of keywords) {
+      const config = { adapter: "linkedin", ...(k ? { keywords: k } : {}), ...place } as TargetConfig;
+      targets.set(targetKey(config), { key: targetKey(config), adapter: "linkedin", config });
+    }
+  }
+  return [...targets.values()];
 }

@@ -19,6 +19,8 @@ export type FreeJobSource = {
   | { adapter: "eightfold"; host: string; domain: string; query?: string }
   // SAP SuccessFactors career sites: jobs are discovered from sitemap.xml.
   | { adapter: "successfactors"; host: string }
+  // LinkedIn's public search: keywords plus a place (its numeric id, else the place name).
+  | { adapter: "linkedin"; keywords?: string; geoId?: string; location?: string }
 );
 
 /** A listing as returned by the platform, before our criteria are applied. */
@@ -31,6 +33,8 @@ export interface JobCandidate {
   postedAt: string | null;
   /** Plain-text description when the list endpoint already includes it. */
   description?: string;
+  /** Employer name, for sources that list many employers (job boards). Career sites leave it out. */
+  company?: string;
   /** The list gives no location (e.g. a sitemap); the detail call supplies it. */
   locationUnknown?: boolean;
 }

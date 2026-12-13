@@ -32,27 +32,41 @@ export async function GET(req: Request) {
     if (limited) return limited;
   }
 
-  if (searchParams.get("source") === "linkedin") {
-    const res: JobsResponse = {
-      jobs: [],
-      sample: false,
-      note: "LinkedIn search is not available yet in this version. Career sites are searched.",
-    };
-    return NextResponse.json(res);
-  }
+  const linkedinOnly = searchParams.get("source") === "linkedin";
 
   try {
     const db = await getReadyDb();
-    const rules = normalizeSearchRules((await getSettings(db, userId)).searchRules);
+    const settings = await getSettings(db, userId);
+    const rules = normalizeSearchRules(settings.searchRules);
     if (needsSetup(rules)) {
       const res: JobsResponse = { jobs: [], sample: false, needsSetup: true, note: "Choose your countries to start." };
+      return NextResponse.json(res);
+    }
+    if (linkedinOnly) {
+      // LinkedIn is read by the scheduled crawler, never during a request: this only shows what it saved.
+      if (!settings.linkedinEnabled) {
+        const res: JobsResponse = { jobs: [], sample: false, note: "Turn on LinkedIn in Settings to see LinkedIn jobs." };
+        return NextResponse.json(res);
+      }
+      const saved = await loadUserJobs(db, userId, rules, { linkedin: true });
+      const jobs = saved.jobs.filter(
+        (job) => job.source === "LinkedIn" && (!keyword || `${job.title} ${job.company}`.toLowerCase().includes(keyword)),
+      );
+      const res: JobsResponse = {
+        jobs,
+        sample: false,
+        note: jobs.length
+          ? `Showing ${jobs.length} saved LinkedIn jobs that match your rules. LinkedIn is read every few hours.`
+          : "No LinkedIn jobs saved yet. LinkedIn is read every few hours, so check back soon.",
+        ...(saved.lastCrawledAt ? { providerSyncedAt: saved.lastCrawledAt } : {}),
+      };
       return NextResponse.json(res);
     }
     const refreshed = await refreshForUser(
       db, userId, rules, ADAPTERS, AbortSignal.timeout(REQUEST_CRAWL_BUDGET_MS),
       forceRefresh ? undefined : AUTO_REFRESH_AFTER_MS,
     );
-    const result = await loadUserJobs(db, userId, rules);
+    const result = await loadUserJobs(db, userId, rules, { linkedin: settings.linkedinEnabled });
     const jobs = keyword
       ? result.jobs.filter((job) => `${job.title} ${job.company}`.toLowerCase().includes(keyword))
       : result.jobs;
@@ -72,6 +86,7 @@ export async function GET(req: Request) {
       if (result.failed.length) notes.push(`Could not reach: ${result.failed.join(", ")}. Their saved listings were kept.`);
       if (refreshed.outcomes.some((o) => o.incomplete)) notes.push("Some sites have more jobs than we could read in one pass.");
       if (keyword && jobs.length === 0) notes.push("No listings matched the current keyword.");
+      if (settings.linkedinEnabled) notes.push("LinkedIn jobs are refreshed every few hours.");
     }
     const res: JobsResponse = {
       jobs,

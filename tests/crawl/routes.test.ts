@@ -150,10 +150,16 @@ describe("GET /api/jobs", () => {
     expect(body.note).toMatch(/Could not reach: Acme/);
   });
 
-  it("says LinkedIn is not available instead of returning career-site jobs", async () => {
-    const body = await (await getJobs(req("/api/jobs?source=linkedin"))).json();
-    expect(body.jobs).toEqual([]);
-    expect(body.note).toMatch(/LinkedIn/);
+  it("shows only saved LinkedIn jobs for ?source=linkedin, and asks to turn LinkedIn on first", async () => {
+    await saveSettings(h.db, "alice", { searchRules: { countries: ["Malaysia"], titles: ["Frontend Developer"] } });
+    const off = await (await getJobs(req("/api/jobs?source=linkedin"))).json();
+    expect(off.jobs).toEqual([]);
+    expect(off.note).toMatch(/Turn on LinkedIn/);
+    await saveSettings(h.db, "alice", { linkedinEnabled: true });
+    const on = await (await getJobs(req("/api/jobs?source=linkedin"))).json();
+    expect(on.jobs).toEqual([]);
+    expect(on.note).toMatch(/No LinkedIn jobs saved yet/);
+    expect(h.list).not.toHaveBeenCalled();
   });
 });
 
