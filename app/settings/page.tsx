@@ -5,7 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 import AccountButton from "@/app/components/AccountButton";
 import MultiSelect from "@/app/components/MultiSelect";
 import Toast from "@/app/components/Toast";
-import { EXCLUDE_SUGGESTIONS, FIELD_SUGGESTIONS, PLACES, TITLE_SUGGESTIONS } from "@/lib/data/suggestions";
+import { COUNTRIES, EXCLUDE_SUGGESTIONS, FIELD_SUGGESTIONS, PLACES, TITLE_SUGGESTIONS } from "@/lib/data/suggestions";
 import { CLAUDE_MODELS } from "@/lib/settings/models";
 import type { SettingsDto } from "@/lib/settings/service";
 import type { SearchRules } from "@/lib/settings/searchRules";
@@ -114,7 +114,15 @@ export default function SettingsPage() {
           <div className="grid items-start gap-x-6 lg:grid-cols-2">
           <section className={card}>
             <h2 className="mb-4 font-display text-xl text-bright">Search rules</h2>
-            <MultiSelect label="Locations" hint="Cities, regions or countries. A job matches if its location contains one of these." values={rules.locations} onChange={(locations) => setRules({ ...rules, locations })} options={PLACES} placeholder="Search or type, e.g. Abu Dhabi, London, Karachi" />
+            <MultiSelect label="Countries" hint="Jobs are listed only for these countries. Nothing is listed until you choose at least one." values={rules.countries} onChange={(countries) => setRules({ ...rules, countries })} options={COUNTRIES} allowCustom={false} placeholder="Search a country, e.g. Malaysia, Thailand" />
+            <label className="mb-5 flex items-start gap-2 text-sm text-bright">
+              <input type="checkbox" className="mt-1" checked={rules.worldwide} onChange={(e) => setRules({ ...rules, worldwide: e.target.checked })} />
+              <span>
+                Worldwide
+                <span className="block text-xs text-soft/70">Ignore countries: show the most relevant jobs from the past 14 days, everywhere.</span>
+              </span>
+            </label>
+            <MultiSelect label="Extra cities or regions" hint="Optional. Add a city or region on top of your countries." values={rules.locations} onChange={(locations) => setRules({ ...rules, locations })} options={PLACES} placeholder="Search or type, e.g. Abu Dhabi, London, Karachi" />
             <label className="mb-5 flex items-center gap-2 text-sm text-bright">
               <input type="checkbox" checked={rules.includeRemote} onChange={(e) => setRules({ ...rules, includeRemote: e.target.checked })} />
               Include remote jobs

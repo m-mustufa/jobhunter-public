@@ -5,7 +5,7 @@ import { getReadyDb } from "@/lib/db/ready";
 import { loadUserJobs, refreshForUser } from "@/lib/crawl/service";
 import { ADAPTERS } from "@/lib/freeJobs/adapters";
 import { getSettings } from "@/lib/settings/repo";
-import { normalizeSearchRules } from "@/lib/settings/searchRules";
+import { needsSetup, normalizeSearchRules } from "@/lib/settings/searchRules";
 import type { JobsResponse } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
@@ -44,6 +44,10 @@ export async function GET(req: Request) {
   try {
     const db = await getReadyDb();
     const rules = normalizeSearchRules((await getSettings(db, userId)).searchRules);
+    if (needsSetup(rules)) {
+      const res: JobsResponse = { jobs: [], sample: false, needsSetup: true, note: "Choose your countries to start." };
+      return NextResponse.json(res);
+    }
     const refreshed = await refreshForUser(
       db, userId, rules, ADAPTERS, AbortSignal.timeout(REQUEST_CRAWL_BUDGET_MS),
       forceRefresh ? undefined : AUTO_REFRESH_AFTER_MS,

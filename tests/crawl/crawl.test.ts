@@ -47,13 +47,13 @@ describe("targets", () => {
     const keys = targetsFor(wd, rulesOf({ locations: ["Abu Dhabi", "London", "Karachi", "Paris"] }));
     expect(keys).toHaveLength(3);
     expect(keys.map((k) => (k.config as Record<string, unknown>).searchText)).toEqual(["Abu Dhabi", "London", "Karachi"]);
-    expect(targetsFor(wd, rulesOf({}))).toHaveLength(1);
-    expect(targetsFor({ platform: "lever", config: { slug: "x" } }, rulesOf({ locations: ["Abu Dhabi"] }))).toHaveLength(1);
+    expect(targetsFor(wd, rulesOf({ countries: ["Abu Dhabi"] }))).toHaveLength(1);
+    expect(targetsFor({ platform: "lever", config: { slug: "x" } }, rulesOf({ countries: ["United Arab Emirates"], locations: ["Abu Dhabi"] }))).toHaveLength(1);
   });
 });
 
 describe("crawling", () => {
-  const target = targetsFor({ platform: "lever", config: { slug: "acme" } }, rulesOf({}))[0];
+  const target = targetsFor({ platform: "lever", config: { slug: "acme" } }, rulesOf({ countries: ["Abu Dhabi"] }))[0];
   const rows = async () => db.query<{ external_id: string }>("SELECT external_id FROM postings WHERE target_key=$1 ORDER BY 1", [target.key]);
 
   it("stores everything the site lists and updates on re-crawl", async () => {
@@ -120,8 +120,8 @@ describe("per-user view of the shared crawl", () => {
     ];
     const calls = { n: 0 };
     const ad = adapter(() => { calls.n++; return listOf(listings); });
-    const aliceRules = rulesOf({ locations: ["Abu Dhabi"], titles: ["manager", "director"], excludeWords: ["assistant"], maxAgeDays: 30 });
-    const bobRules = rulesOf({ locations: ["London"], titles: ["Front-End Developer"] });
+    const aliceRules = rulesOf({ countries: ["United Arab Emirates"], locations: ["Abu Dhabi"], titles: ["manager", "director"], excludeWords: ["assistant"], maxAgeDays: 30 });
+    const bobRules = rulesOf({ countries: ["United Kingdom"], locations: ["London"], titles: ["Front-End Developer"] });
     await follow("alice", aliceRules, [["Acme", "lever", "acme"]]);
     await follow("bob", bobRules, [["Acme Ltd", "lever", "acme"]]);
 
@@ -139,32 +139,32 @@ describe("per-user view of the shared crawl", () => {
 
   it("shows nothing for a user who follows no employers, and never another user's employers", async () => {
     const ad = adapter(() => listOf([cand("1", "Manager", "Abu Dhabi")]));
-    await follow("alice", {}, [["Acme", "lever", "acme"]]);
-    await refreshForUser(db, "alice", rulesOf({}), ad, signal);
-    expect((await loadUserJobs(db, "carol", rulesOf({}))).jobs).toEqual([]);
-    expect((await loadUserJobs(db, "alice", rulesOf({}))).jobs).toHaveLength(1);
+    await follow("alice", { countries: ["Abu Dhabi"] }, [["Acme", "lever", "acme"]]);
+    await refreshForUser(db, "alice", rulesOf({ countries: ["Abu Dhabi"] }), ad, signal);
+    expect((await loadUserJobs(db, "carol", rulesOf({ countries: ["Abu Dhabi"] }))).jobs).toEqual([]);
+    expect((await loadUserJobs(db, "alice", rulesOf({ countries: ["Abu Dhabi"] }))).jobs).toHaveLength(1);
   });
 
   it("reports sites that failed", async () => {
-    await follow("alice", {}, [["Acme", "lever", "acme"]]);
-    await refreshForUser(db, "alice", rulesOf({}), adapter(() => { throw new Error("nope"); }), signal);
-    expect((await loadUserJobs(db, "alice", rulesOf({}))).failed).toEqual(["Acme"]);
+    await follow("alice", { countries: ["Abu Dhabi"] }, [["Acme", "lever", "acme"]]);
+    await refreshForUser(db, "alice", rulesOf({ countries: ["Abu Dhabi"] }), adapter(() => { throw new Error("nope"); }), signal);
+    expect((await loadUserJobs(db, "alice", rulesOf({ countries: ["Abu Dhabi"] }))).failed).toEqual(["Acme"]);
   });
 
   it("matches sitemap-style postings with no location by the place words in their link", async () => {
-    await follow("alice", { locations: ["Abu Dhabi"] }, [["Acme", "lever", "acme"]]);
+    await follow("alice", { countries: ["United Arab Emirates"], locations: ["Abu Dhabi"] }, [["Acme", "lever", "acme"]]);
     const ad = adapter(() => listOf([
       cand("1", "Senior Manager", "", iso(1), { locationUnknown: true, applyLink: "https://x.com/Abu-Dhabi-Senior-Manager-123" }),
       cand("2", "Senior Manager", "", iso(1), { locationUnknown: true, applyLink: "https://x.com/Dubai-Senior-Manager-456" }),
     ]));
-    const rules = rulesOf({ locations: ["Abu Dhabi"] });
+    const rules = rulesOf({ countries: ["United Arab Emirates"], locations: ["Abu Dhabi"] });
     await refreshForUser(db, "alice", rules, ad, signal);
     expect((await loadUserJobs(db, "alice", rules)).jobs.map((j) => j.applyLink)).toEqual(["https://x.com/Abu-Dhabi-Senior-Manager-123"]);
   });
 });
 
 describe("descriptions", () => {
-  const target = targetsFor({ platform: "lever", config: { slug: "acme" } }, rulesOf({}))[0];
+  const target = targetsFor({ platform: "lever", config: { slug: "acme" } }, rulesOf({ countries: ["Abu Dhabi"] }))[0];
 
   it("uses the description the list gave, else reads it once and caches it", async () => {
     const calls = { n: 0 };

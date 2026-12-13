@@ -108,9 +108,20 @@ describe("GET /api/jobs", () => {
     expect((await getJobs(req("/api/jobs"))).status).toBe(401);
   });
 
-  it("tells a new user to add employers, and does no crawling", async () => {
+  it("lists nothing and does no crawling until the user has chosen a country", async () => {
+    const empty = await (await getJobs(req("/api/jobs"))).json();
+    expect(empty).toMatchObject({ jobs: [], needsSetup: true });
+    await setup("alice", { titles: ["manager"] }); // employer followed, but still no country
+    const body = await (await getJobs(req("/api/jobs?refresh=1"))).json();
+    expect(body).toMatchObject({ jobs: [], needsSetup: true });
+    expect(h.list).not.toHaveBeenCalled();
+  });
+
+  it("tells a user with a country but no employers to add employers, and does no crawling", async () => {
+    await saveSettings(h.db, "alice", { searchRules: { countries: ["Malaysia"] } });
     const body = await (await getJobs(req("/api/jobs"))).json();
     expect(body.jobs).toEqual([]);
+    expect(body.needsSetup).toBeUndefined();
     expect(body.note).toMatch(/Settings/);
     expect(h.list).not.toHaveBeenCalled();
   });
@@ -120,8 +131,8 @@ describe("GET /api/jobs", () => {
       posting("1", "Senior Manager", "Abu Dhabi, UAE"),
       posting("2", "Front-End Engineer", "London, UK"),
     ]));
-    await setup("alice", { locations: ["Abu Dhabi"], titles: ["manager"] });
-    await setup("bob", { locations: ["London"], titles: ["Frontend Developer"] });
+    await setup("alice", { countries: ["United Arab Emirates"], locations: ["Abu Dhabi"], titles: ["manager"] });
+    await setup("bob", { countries: ["United Kingdom"], locations: ["London"], titles: ["Frontend Developer"] });
 
     const a = await (await getJobs(req("/api/jobs"))).json();
     expect(a.jobs.map((j: { title: string }) => j.title)).toEqual(["Senior Manager"]);
@@ -133,7 +144,7 @@ describe("GET /api/jobs", () => {
   });
 
   it("reports an unreachable site and keeps what it has", async () => {
-    await setup("alice", {});
+    await setup("alice", { countries: ["Abu Dhabi"] });
     h.list.mockRejectedValue(new Error("down"));
     const body = await (await getJobs(req("/api/jobs?refresh=1"))).json();
     expect(body.note).toMatch(/Could not reach: Acme/);
@@ -149,7 +160,7 @@ describe("GET /api/jobs", () => {
 describe("/api/jobs/description and recommendations", () => {
   it("reads a description once from the site, and 404s for unknown ids", async () => {
     h.list.mockResolvedValue(listOf([posting("1", "Senior Manager", "Abu Dhabi")]));
-    await setup("alice", {});
+    await setup("alice", { countries: ["Abu Dhabi"] });
     const [job] = (await (await getJobs(req("/api/jobs"))).json()).jobs;
     const res = await getDescription(req(`/api/jobs/description?id=${encodeURIComponent(job.id)}`));
     expect((await res.json()).description).toContain("full text");
@@ -161,7 +172,7 @@ describe("/api/jobs/description and recommendations", () => {
 
   it("scores only the caller's own jobs", async () => {
     h.list.mockResolvedValue(listOf([posting("1", "Senior Manager", "Abu Dhabi")]));
-    await setup("alice", {});
+    await setup("alice", { countries: ["Abu Dhabi"] });
     await getJobs(req("/api/jobs"));
     const mine = await (await postRecommendations(json("/api/jobs/recommendations", "POST", { profile }))).json();
     expect(Object.keys(mine.recommendations)).toHaveLength(1);
@@ -182,7 +193,7 @@ describe("/api/cron/sync", () => {
     expect((await cronGet(req("/api/cron/sync", { headers: { authorization: "Bearer nope" } }))).status).toBe(401);
 
     h.list.mockResolvedValue(listOf([posting("1", "Manager", "Abu Dhabi")]));
-    await setup("alice", {});
+    await setup("alice", { countries: ["Abu Dhabi"] });
     await setup("bob", {});
     const res = await cronPost(auth("s3cret-value"));
     expect(res.status).toBe(200);
@@ -195,7 +206,7 @@ describe("/api/cron/sync", () => {
 describe("rate limits on the routes", () => {
   it("answers 429 with Retry-After once refreshes pass the hourly limit, per user", async () => {
     h.list.mockResolvedValue(listOf([posting("1", "Manager", "Abu Dhabi")]));
-    await setup("alice", {});
+    await setup("alice", { countries: ["Abu Dhabi"] });
     let last: Response | null = null;
     for (let i = 0; i < 41; i++) last = await getJobs(req("/api/jobs?refresh=1"));
     expect(last!.status).toBe(429);
