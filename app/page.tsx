@@ -387,6 +387,7 @@ export default function Home() {
   // The user's own search rules (Settings): they drive the headline and the filter lists.
   const [rules, setRules] = useState<SearchRules>(DEFAULT_SEARCH_RULES);
   const [rulesLoaded, setRulesLoaded] = useState(false);
+  const setupNeeded = rulesLoaded && rules.countries.length === 0;
   const [searching, setSearching] = useState(false);
   const [sampleNote, setSampleNote] = useState<string | null>(null);
   const [searched, setSearched] = useState(false);
@@ -1347,18 +1348,21 @@ export default function Home() {
           {describeRules(rules).headline}
         </h1>
         <p className="mt-3 max-w-l text-soft">{describeRules(rules).sub}</p>
-        {rulesLoaded && !rules.locations.length && !rules.titles.length && (
-          <p className="mt-3 text-sm text-soft">
-            New here?{" "}
-            <Link href="/settings" className="text-beacon underline">
-              Set your locations, titles and employers in Settings
-            </Link>{" "}
-            to get your own job list.
-          </p>
-        )}
 
       </section>
 
+      {setupNeeded ? (
+        <section className="rounded-xl border border-line bg-surface/70 p-8 text-center" data-testid="setup-card">
+          <h2 className="font-display text-2xl text-bright">Choose where you want to work</h2>
+          <p className="mx-auto mt-2 max-w-md text-sm text-soft">
+            Pick your countries and job titles first. Your job list stays empty until you do, so it only ever shows jobs you care about.
+          </p>
+          <Link href="/onboarding" className="mt-5 inline-block rounded-lg bg-beacon px-5 py-2.5 text-sm font-semibold text-ink transition hover:opacity-90">
+            Set up my search
+          </Link>
+        </section>
+      ) : (
+      <>
       {/* Compact search + filters command bar */}
       <section className="mb-5">
         <div
@@ -1613,6 +1617,8 @@ export default function Home() {
           />
         </div>
       </section>
+      </>
+      )}
 
       {/* Apply flow: download resume, download cover letter, open posting —
           three independent actions instead of a forced sequence */}

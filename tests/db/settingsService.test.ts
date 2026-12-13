@@ -44,7 +44,7 @@ describe("normalizeSearchRules", () => {
 
 describe("matchers", () => {
   const rules = normalizeSearchRules({
-    locations: ["Abu Dhabi", "London"], includeRemote: true,
+    countries: ["United Arab Emirates"], locations: ["Abu Dhabi", "London"], includeRemote: true,
     titles: ["manager", "head of"], excludeWords: ["assistant"],
   });
   it("matches locations as whole words, plus remote when allowed", () => {
@@ -74,8 +74,9 @@ describe("matchers", () => {
     expect(isRecentFor(null, r, now)).toBe(true);
   });
   it("describes the rules in plain words", () => {
-    expect(describeRules(rules).headline).toContain("Abu Dhabi, London");
-    expect(describeRules(normalizeSearchRules({})).headline).toContain("anywhere");
+    expect(describeRules(rules).headline).toContain("United Arab Emirates, Abu Dhabi, London");
+    expect(describeRules(normalizeSearchRules({})).headline).toContain("Find the right jobs");
+    expect(describeRules(normalizeSearchRules({ countries: ["Malaysia"] })).headline).toContain("Malaysia");
   });
 });
 

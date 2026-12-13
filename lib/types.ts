@@ -38,6 +38,7 @@ export interface Job {
 
 export interface JobsResponse {
   jobs: Job[];
+  needsSetup?: boolean; // true until the user has chosen their countries
   sample: boolean; // true when returned from local sample data (no live-jobs key)
   note?: string;
   error?: string;

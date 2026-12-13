@@ -2,7 +2,7 @@ import type { Db } from "@/lib/db/types";
 import type { Job } from "@/lib/types";
 import type { FreeJobAdapter, JobCandidate } from "@/lib/freeJobs/types";
 import { listEmployers, type Employer } from "@/lib/settings/repo";
-import { isRecentFor, matchesLocation, matchesTitle, normalizeSearchRules, type SearchRules } from "@/lib/settings/searchRules";
+import { effectiveMaxAgeDays, isRecentFor, matchesLocation, matchesTitle, needsSetup, normalizeSearchRules, type SearchRules } from "@/lib/settings/searchRules";
 import { crawlTarget, type CrawlOutcome } from "./crawler";
 import { sourceFor, targetsFor, type CrawlTarget, type TargetConfig } from "./targets";
 
@@ -39,11 +39,12 @@ export type UserJobs = { jobs: Job[]; followedCount: number; crawledCount: numbe
 
 /** The user's jobs: the shared postings of the career sites they follow, filtered by their own rules. */
 export async function loadUserJobs(db: Db, userId: string, rules: SearchRules, now = Date.now()): Promise<UserJobs> {
+  if (needsSetup(rules)) return { jobs: [], followedCount: 0, crawledCount: 0, lastCrawledAt: null, failed: [] };
   const employers = await listEmployers(db, userId);
   const list = followed(employers, rules);
   if (!list.length) return { jobs: [], followedCount: 0, crawledCount: 0, lastCrawledAt: null, failed: [] };
   const keys = list.map((f) => f.target.key);
-  const cutoff = new Date(now - rules.maxAgeDays * 86_400_000).toISOString();
+  const cutoff = new Date(now - effectiveMaxAgeDays(rules) * 86_400_000).toISOString();
   const [rows, state] = await Promise.all([
     db.query<PostingRow>(
       `SELECT target_key, external_id, title, location, location_unknown, apply_link, posted_at, first_seen_at,
