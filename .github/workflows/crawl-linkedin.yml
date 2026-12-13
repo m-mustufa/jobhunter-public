@@ -1,0 +1,39 @@
+name: Crawl LinkedIn
+
+# Reads LinkedIn's public job search for users who turned LinkedIn on and saves the postings.
+# It runs here, not on Vercel, because LinkedIn blocks Vercel's servers after a few requests.
+#
+# Needs one repository secret: DATABASE_URL (the same Neon connection string the app uses).
+# Without it the run is skipped.
+
+on:
+  schedule:
+    - cron: "43 */6 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: crawl-linkedin
+  cancel-in-progress: false
+
+jobs:
+  crawl:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install
+        run: npm ci
+      - name: Read LinkedIn
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          NODE_OPTIONS: --conditions=react-server
+        run: |
+          if [ -z "$DATABASE_URL" ]; then
+            echo "::notice::DATABASE_URL is not set; skipping."
+            exit 0
+          fi
+          npx tsx scripts/crawl-linkedin.ts

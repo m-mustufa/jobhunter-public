@@ -1,5 +1,6 @@
 import "server-only";
 
+import { linkedin } from "./linkedin";
 import { isRecent, MAX_JOB_AGE_DAYS } from "./criteria";
 import { load } from "cheerio";
 import { fetchJson, fetchText, htmlToText, mapWithConcurrency } from "./http";
@@ -503,4 +504,5 @@ export const ADAPTERS: Record<FreeJobSource["adapter"], FreeJobAdapter> = {
   workable,
   eightfold,
   successfactors,
+  linkedin,
 };

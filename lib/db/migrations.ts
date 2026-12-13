@@ -76,4 +76,9 @@ export const MIGRATIONS: ReadonlyArray<{ id: string; sql: string }> = [
       )
     `,
   },
+  {
+    id: "004_posting_company",
+    // Job boards list many employers, so each posting carries its own company name.
+    sql: `ALTER TABLE postings ADD COLUMN company text`,
+  },
 ];

@@ -4,12 +4,12 @@ import type { FreeJobAdapter, JobCandidate } from "@/lib/freeJobs/types";
 import { listEmployers, type Employer } from "@/lib/settings/repo";
 import { effectiveMaxAgeDays, isRecentFor, matchesLocation, matchesTitle, needsSetup, normalizeSearchRules, type SearchRules } from "@/lib/settings/searchRules";
 import { crawlTarget, type CrawlOutcome } from "./crawler";
-import { sourceFor, targetsFor, type CrawlTarget, type TargetConfig } from "./targets";
+import { linkedinTargetsFor, sourceFor, targetsFor, type CrawlTarget, type TargetConfig } from "./targets";
 
 export const REFRESH_COOLDOWN_MS = 5 * 60_000;
 export const CRAWL_CONCURRENCY = 8;
 
-type Followed = { target: CrawlTarget; employer: Employer };
+type Followed = { target: CrawlTarget; employer: Employer | null };
 
 function followed(employers: Employer[], rules: SearchRules): Followed[] {
   const byKey = new Map<string, Followed>();
@@ -28,6 +28,7 @@ export function parseJobId(id: string): { key: string; externalId: string } | nu
 }
 
 type PostingRow = {
+  company?: string | null;
   target_key: string; external_id: string; title: string; location: string; location_unknown: boolean;
   apply_link: string | null; posted_at: string | null; first_seen_at: string; has_description: boolean;
 };
@@ -38,17 +39,21 @@ const linkText = (link: string | null) => decodeURIComponent((link ?? "").split(
 export type UserJobs = { jobs: Job[]; followedCount: number; crawledCount: number; lastCrawledAt: number | null; failed: string[] };
 
 /** The user's jobs: the shared postings of the career sites they follow, filtered by their own rules. */
-export async function loadUserJobs(db: Db, userId: string, rules: SearchRules, now = Date.now()): Promise<UserJobs> {
+export async function loadUserJobs(
+  db: Db, userId: string, rules: SearchRules, opts: { linkedin?: boolean; now?: number } = {},
+): Promise<UserJobs> {
+  const now = opts.now ?? Date.now();
   if (needsSetup(rules)) return { jobs: [], followedCount: 0, crawledCount: 0, lastCrawledAt: null, failed: [] };
   const employers = await listEmployers(db, userId);
-  const list = followed(employers, rules);
+  const list: Followed[] = followed(employers, rules);
+  if (opts.linkedin) for (const target of linkedinTargetsFor(rules)) list.push({ target, employer: null });
   if (!list.length) return { jobs: [], followedCount: 0, crawledCount: 0, lastCrawledAt: null, failed: [] };
   const keys = list.map((f) => f.target.key);
   const cutoff = new Date(now - effectiveMaxAgeDays(rules) * 86_400_000).toISOString();
   const [rows, state] = await Promise.all([
     db.query<PostingRow>(
       `SELECT target_key, external_id, title, location, location_unknown, apply_link, posted_at, first_seen_at,
-              (description IS NOT NULL) AS has_description
+              company, (description IS NOT NULL) AS has_description
          FROM postings WHERE target_key = ANY($1::text[]) AND (posted_at IS NULL OR posted_at >= $2::timestamptz)`,
       [keys, cutoff],
     ),
@@ -57,12 +62,14 @@ export async function loadUserJobs(db: Db, userId: string, rules: SearchRules, n
       [keys],
     ),
   ]);
-  const employerOf = new Map(list.map((f) => [f.target.key, f.employer.name]));
+  const employerOf = new Map(list.map((f) => [f.target.key, f.employer?.name ?? "LinkedIn"]));
+  const isLinkedIn = new Set(list.filter((f) => f.employer === null).map((f) => f.target.key));
   const jobs: Job[] = [];
   for (const r of rows) {
     const where = r.location_unknown ? `${r.title} ${linkText(r.apply_link)}` : r.location;
     if (!matchesLocation(where, rules) || !matchesTitle(r.title, rules)) continue;
-    const company = employerOf.get(r.target_key) ?? "";
+    const board = isLinkedIn.has(r.target_key);
+    const company = (board ? r.company : null) || (employerOf.get(r.target_key) ?? "");
     jobs.push({
       id: jobId(r.target_key, r.external_id),
       title: r.title,
@@ -71,9 +78,9 @@ export async function loadUserJobs(db: Db, userId: string, rules: SearchRules, n
       salary: null,
       description: "",
       applyLink: r.apply_link,
-      source: `${company} careers site`,
+      source: board ? "LinkedIn" : `${company} careers site`,
       postedAt: r.posted_at ? new Date(r.posted_at).toISOString() : null,
-      directEmployer: true,
+      directEmployer: !board,
       firstSeenAt: new Date(r.first_seen_at).getTime(),
     });
   }
@@ -129,6 +136,8 @@ export async function refreshForUser(
   db: Db, userId: string, rules: SearchRules, adapters: Record<string, FreeJobAdapter>, signal: AbortSignal,
   cooldownMs = REFRESH_COOLDOWN_MS,
 ) {
+  // Only career sites are read during a request. LinkedIn is read by the scheduled crawler,
+  // because LinkedIn blocks servers that ask too often.
   const list = followed(await listEmployers(db, userId), rules);
   return crawlStale(db, list.map((f) => f.target), adapters, { signal, cooldownMs });
 }
@@ -144,6 +153,22 @@ export async function crawlAllDue(
   const all = new Map<string, CrawlTarget>();
   for (const r of rows) {
     for (const t of targetsFor({ platform: r.platform, config: r.config }, normalizeSearchRules(r.search_rules))) all.set(t.key, t);
+  }
+  return crawlStale(db, [...all.values()], adapters, { signal, cooldownMs: opts.cooldownMs, limit: opts.limit });
+}
+
+/** Scheduled LinkedIn run: the searches wanted by every user who turned LinkedIn on, oldest first. */
+export async function crawlLinkedInDue(
+  db: Db, adapters: Record<string, FreeJobAdapter>, signal: AbortSignal, opts: { cooldownMs: number; limit: number },
+) {
+  const rows = await db.query<{ search_rules: Record<string, unknown> }>(
+    "SELECT search_rules FROM user_settings WHERE linkedin_enabled",
+  );
+  const all = new Map<string, CrawlTarget>();
+  for (const r of rows) {
+    const rules = normalizeSearchRules(r.search_rules);
+    if (needsSetup(rules)) continue;
+    for (const t of linkedinTargetsFor(rules)) all.set(t.key, t);
   }
   return crawlStale(db, [...all.values()], adapters, { signal, cooldownMs: opts.cooldownMs, limit: opts.limit });
 }
