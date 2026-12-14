@@ -185,6 +185,15 @@ describe("LinkedIn jobs in the shared crawl", () => {
     expect(off.jobs).toEqual([]);
   });
 
+  it("shows a posting once even when two of the user's searches both found it", async () => {
+    const rules = { countries: ["Malaysia"], titles: ["Frontend Developer", "Chef"] };
+    await user("alice", rules, true);
+    await crawlLinkedInDue(db, adapters(), signal, { cooldownMs: 0, limit: 10 });
+    expect(calls.n).toBe(2); // two searches, each returned the same two postings
+    const jobs = (await loadUserJobs(db, "alice", rulesOf(rules), { linkedin: true })).jobs;
+    expect(jobs.map((j) => j.title).sort()).toEqual(["Chef", "Frontend Developer"]);
+  });
+
   it("a request-time refresh never calls LinkedIn", async () => {
     await user("alice", { countries: ["Malaysia"], titles: ["Frontend Developer"] }, true);
     await addEmployer(db, "alice", { name: "Acme", platform: "lever", config: { slug: "acme" } });

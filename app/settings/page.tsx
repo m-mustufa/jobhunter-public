@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 import AccountButton from "@/app/components/AccountButton";
 import MultiSelect from "@/app/components/MultiSelect";
 import Toast from "@/app/components/Toast";
+import { dateOptionsFor } from "@/lib/data/datePosted";
 import { COUNTRIES, EXCLUDE_SUGGESTIONS, FIELD_SUGGESTIONS, PLACES, TITLE_SUGGESTIONS } from "@/lib/data/suggestions";
 import { CLAUDE_MODELS } from "@/lib/settings/models";
 import type { SettingsDto } from "@/lib/settings/service";
@@ -140,10 +141,12 @@ export default function SettingsPage() {
             </label>
             <MultiSelect label="Exclude words" hint="Remove jobs whose title contains any of these." values={rules.excludeWords} onChange={(excludeWords) => setRules({ ...rules, excludeWords })} options={EXCLUDE_SUGGESTIONS} placeholder="Search or type, e.g. Intern, Assistant" />
             <MultiSelect label="Fields / industries" hint="Used for the Fields filter on the jobs page." values={rules.fields} onChange={(fields) => setRules({ ...rules, fields })} options={FIELD_SUGGESTIONS} placeholder="Search or type, e.g. Banking, Energy, Healthcare" />
-            <label className="flex items-center gap-2 text-sm text-bright">
-              Only jobs posted in the last
-              <input type="number" min={1} max={120} className="h-11 w-24 rounded-lg border border-line bg-ink px-3 text-sm text-bright outline-none focus:border-beacon/70" value={rules.maxAgeDays} onChange={(e) => setRules({ ...rules, maxAgeDays: Number(e.target.value) })} />
-              <span className="text-soft">days</span>
+            <label className="block text-sm text-bright">
+              Date posted
+              <span className="mb-1 block text-xs text-soft/70">Only show jobs posted within this time. On the jobs page you can narrow it further.</span>
+              <select className={`${input} mt-1`} value={rules.maxAgeDays} onChange={(e) => setRules({ ...rules, maxAgeDays: Number(e.target.value) })}>
+                {dateOptionsFor(rules.maxAgeDays).map((o) => <option key={o.days} value={o.days}>{o.label}</option>)}
+              </select>
             </label>
           </section>
 
