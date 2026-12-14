@@ -1,5 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+vi.mock("@/lib/auth/requireUser", () => ({ requireUser: async () => "alice", toErrorResponse: () => Response.json({}, { status: 401 }) }));
+vi.mock("@/lib/rateLimit.server", () => ({ limitOrNull: async () => null }));
+
 import { POST as buildPromptRoute } from "@/app/api/analyze/prompt/route";
 import { POST as importRoute } from "@/app/api/analyze/import/route";
 import { baseReply, job, profile } from "./fixtures/cv";
