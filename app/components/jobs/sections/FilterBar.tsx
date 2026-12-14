@@ -1,6 +1,7 @@
 "use client";
 
 import { useJobList, useProfile } from "@/app/components/jobs/JobsContext";
+import { jobBoardLinks } from "@/lib/data/jobBoards";
 import { RefreshIcon, SearchIcon } from "@/app/components/jobs/icons";
 import { DATE_OPTIONS } from "@/lib/data/datePosted";
 import { timeAgo } from "@/lib/jobs/format";
@@ -9,6 +10,7 @@ import { effectiveMaxAgeDays } from "@/lib/settings/searchRules";
 export function FilterBar() {
   const { profile } = useProfile();
   const { applyPendingList, domainOptions, fetchedAt, fieldFilter, keyword, keywordSearchOpen, linkedinOnly, pendingList, postedFilter, recommendedOnly, rules, runSearch, sampleNote, searching, setKeyword, setKeywordSearchOpen, setPage, setPostedFilter, submitKeywordSearch, titleFilter, titleOptions, toggleLinkedInJobs, toggleRecommendedOnly, updateFieldFilter, updateTitleFilter } = useJobList();
+  const boardLinks = jobBoardLinks(rules);
   return (
     <>
       {/* Compact search + filters command bar */}
@@ -205,6 +207,22 @@ export function FilterBar() {
             )}
           </button>
         </div>
+        {boardLinks.length > 0 && (
+          <p className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-[11px] text-soft/70">
+            <span>Not crawled — open the same search:</span>
+            {boardLinks.map((link) => (
+              <a
+                key={link.href}
+                href={link.href}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-beacon hover:underline"
+              >
+                {link.label} ↗
+              </a>
+            ))}
+          </p>
+        )}
       </section>
     </>
   );
