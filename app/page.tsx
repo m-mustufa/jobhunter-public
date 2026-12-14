@@ -1317,13 +1317,6 @@ export default function Home() {
         </div>
         <div className="flex gap-2">
           <Link
-            href="/employers"
-            prefetch={false}
-            className="rounded-lg border border-line bg-raised px-3.5 py-2 text-sm text-soft transition hover:border-beacon/60 hover:text-bright"
-          >
-            Employers
-          </Link>
-          <Link
             href="/applied"
             className="rounded-lg border border-line bg-raised px-3.5 py-2 text-sm text-soft transition hover:border-beacon/60 hover:text-bright"
           >
