@@ -7,7 +7,8 @@ import { Analysis, BatchItem, Job, JobsResponse, Profile, TailoredCVContent } fr
 import { DEFAULT_MASTER_CV } from "@/lib/masterCV";
 import { DEFAULT_PROFILE, sanitizeProfile } from "@/lib/profile";
 import { getJobRecommendation } from "@/lib/jobRecommendation";
-import { DEFAULT_SEARCH_RULES, describeRules, matchesTitle, type SearchRules } from "@/lib/settings/searchRules";
+import { DATE_OPTIONS, postedWithin } from "@/lib/data/datePosted";
+import { DEFAULT_SEARCH_RULES, describeRules, effectiveMaxAgeDays, matchesTitle, type SearchRules } from "@/lib/settings/searchRules";
 import {
   loadJSON,
   removeJSON,
@@ -399,6 +400,8 @@ export default function Home() {
 
   const [titleFilter, setTitleFilter] = useState("all");
   const [fieldFilter, setFieldFilter] = useState("all");
+  // "all" = everything inside the Settings window; a number narrows it (days).
+  const [postedFilter, setPostedFilter] = useState<"all" | number>("all");
   const [recommendedOnly, setRecommendedOnly] = useState(false);
   const [linkedinOnly, setLinkedinOnly] = useState(false);
   const [keywordSearchOpen, setKeywordSearchOpen] = useState(false);
@@ -612,6 +615,7 @@ export default function Home() {
     setActionError(null);
     setTitleFilter("all");
     setFieldFilter("all");
+    setPostedFilter("all");
     setPage(1);
 
     let jobs: Job[] = [];
@@ -1248,11 +1252,12 @@ export default function Home() {
       const titleOk = titleFilter === "all" || titleMatches(item.job, titleFilter);
       const fieldOk = fieldFilter === "all" || fieldMatches(item.job, fieldFilter);
       const recommendedOk = !recommendedOnly || recommendation?.recommended === true;
-      return titleOk && fieldOk && recommendedOk;
+      const dateOk = postedFilter === "all" || postedWithin(item.job.postedAt, item.job.firstSeenAt, postedFilter);
+      return titleOk && fieldOk && recommendedOk && dateOk;
     });
     // Always newest first, whatever the source; Recommended only narrows the list.
     return sortItemsByPostedDate(filtered);
-  }, [items, profile, titleFilter, fieldFilter, recommendedOnly, recommendations, rules]);
+  }, [items, profile, titleFilter, fieldFilter, postedFilter, recommendedOnly, recommendations, rules]);
 
   // The first job is selected before the server's Recommended scores arrive,
   // so the list can reorder under it. If the user has not picked a job
@@ -1446,6 +1451,23 @@ export default function Home() {
             >
               {[{ value: "all", label: "All fields" }, ...domainOptions.map((domain) => ({ value: domain, label: domain }))].map((option) => (
                 <option key={option.value} value={option.value}>{option.label}</option>
+              ))}
+            </select>
+          </label>
+
+          <label className="min-w-[145px] flex-1 sm:flex-none">
+            <span className="sr-only">Date posted</span>
+            <select
+              value={String(postedFilter)}
+              onChange={(event) => { setPostedFilter(event.target.value === "all" ? "all" : Number(event.target.value)); setPage(1); }}
+              className="h-11 w-full rounded-lg border border-line bg-ink px-3 text-sm text-bright outline-none transition focus:border-beacon/70 sm:w-[150px]"
+              aria-label="Filter by date posted"
+              title="Filter by date posted"
+              data-testid="date-posted-filter"
+            >
+              <option value="all">Any date</option>
+              {DATE_OPTIONS.filter((o) => o.days < effectiveMaxAgeDays(rules)).map((o) => (
+                <option key={o.days} value={o.days}>{o.label}</option>
               ))}
             </select>
           </label>

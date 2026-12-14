@@ -85,10 +85,18 @@ export async function loadUserJobs(
     });
   }
   jobs.sort((a, b) => Date.parse(b.postedAt ?? "") - Date.parse(a.postedAt ?? "") || (b.firstSeenAt ?? 0) - (a.firstSeenAt ?? 0));
+  // The same posting can come from two searches (e.g. two titles); show it once.
+  const seenLinks = new Set<string>();
+  const unique = jobs.filter((j) => {
+    if (!j.applyLink) return true;
+    if (seenLinks.has(j.applyLink)) return false;
+    seenLinks.add(j.applyLink);
+    return true;
+  });
   const times = state.map((s) => (s.last_finished_at ? new Date(s.last_finished_at).getTime() : 0)).filter(Boolean);
   const failed = state.filter((s) => s.last_ok === false).map((s) => employerOf.get(s.key) ?? s.key);
   return {
-    jobs,
+    jobs: unique,
     followedCount: list.length,
     crawledCount: state.filter((s) => s.last_finished_at).length,
     lastCrawledAt: times.length ? Math.max(...times) : null,
