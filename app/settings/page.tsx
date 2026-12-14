@@ -157,7 +157,7 @@ export default function SettingsPage() {
             <p className="mb-4 text-xs text-soft/70">
               There is no built-in employer list. The employers here are the ones you add: their jobs are read straight from
               each company&apos;s own career site, saved, and shared with everyone who adds the same employer. LinkedIn is a
-              separate source (the checkbox below). JobStreet and Indeed are not crawled.
+              separate source (the checkbox below). JobStreet and Indeed block crawling, so they only appear as links.
             </p>
             <ul className="mb-4 space-y-2">
               {data.employers.map((e) => (
