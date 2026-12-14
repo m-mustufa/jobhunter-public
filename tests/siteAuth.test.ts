@@ -180,7 +180,7 @@ describe("middleware", () => {
   it("gates every page and API route except login, the cron sync and static files", () => {
     // Next compiles the matcher with path-to-regexp; this pattern is plain regex.
     const pattern = new RegExp(`^${config.matcher[0]}$`);
-    for (const path of ["/", "/profile", "/applied", "/employers", "/api/jobs", "/api/profile", "/api/analyze/import"]) {
+    for (const path of ["/", "/profile", "/applied", "/api/jobs", "/api/profile", "/api/analyze/import"]) {
       expect(pattern.test(path), path).toBe(true);
     }
     for (const path of ["/login", "/api/login", "/api/cron/sync", "/_next/static/chunk.js", "/_next/image", "/favicon.ico", "/icon.svg"]) {

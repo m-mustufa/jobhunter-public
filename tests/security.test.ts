@@ -38,7 +38,7 @@ describe("readJsonBody", () => {
 });
 
 describe("routes that need sign-in", () => {
-  it("analyze/prompt and employers return 401 for a signed-out caller", async () => {
+  it("analyze/prompt and analyze/import return 401 for a signed-out caller", async () => {
     vi.resetModules();
     vi.doMock("@/lib/auth/requireUser", () => {
       class UnauthorizedError extends Error {}
@@ -51,11 +51,9 @@ describe("routes that need sign-in", () => {
     vi.doMock("@/lib/rateLimit.server", () => ({ limitOrNull: async () => null }));
     const prompt = await import("@/app/api/analyze/prompt/route");
     const imp = await import("@/app/api/analyze/import/route");
-    const employers = await import("@/app/api/employers/route");
     const post = () => new Request("http://localhost/x", { method: "POST", body: "{}" });
     expect((await prompt.POST(post())).status).toBe(401);
     expect((await imp.POST(post())).status).toBe(401);
-    expect((await employers.GET()).status).toBe(401);
     vi.doUnmock("@/lib/auth/requireUser");
   });
   it("analyze/prompt refuses an oversized body with 413", async () => {
