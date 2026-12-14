@@ -2,6 +2,7 @@ import { clerkMiddleware, createRouteMatcher } from "@clerk/nextjs/server";
 import { NextFetchEvent, NextRequest, NextResponse } from "next/server";
 import { clerkConfigured } from "@/lib/auth/mode";
 import { passwordGate } from "@/lib/auth/passwordGate";
+import { isCrossSiteWrite } from "@/lib/http/guards";
 
 const isPublic = createRouteMatcher(["/sign-in(.*)", "/sign-up(.*)", "/privacy", "/terms"]);
 
@@ -18,6 +19,10 @@ const clerkGate = clerkMiddleware(async (auth, req) => {
 });
 
 export async function middleware(req: NextRequest, event?: NextFetchEvent): Promise<NextResponse> {
+  // Refuse a write that a browser sent from another site (CSRF), before anything else runs.
+  if (req.nextUrl.pathname.startsWith("/api/") && isCrossSiteWrite(req.method, req.headers, req.nextUrl.host)) {
+    return NextResponse.json({ error: "Cross-site request refused." }, { status: 403 });
+  }
   if (clerkConfigured()) return (await clerkGate(req, event as NextFetchEvent)) as NextResponse;
   return passwordGate(req);
 }

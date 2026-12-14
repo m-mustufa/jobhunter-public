@@ -1,4 +1,7 @@
 import { NextResponse } from "next/server";
+import { requireUser, toErrorResponse } from "@/lib/auth/requireUser";
+import { BadJsonError, BodyTooLargeError, readJsonBody } from "@/lib/http/guards";
+import { limitOrNull } from "@/lib/rateLimit.server";
 import { SYSTEM, buildPrompt } from "@/lib/analyzeJob";
 import { sanitizeProfile } from "@/lib/profile";
 
@@ -8,12 +11,24 @@ import { sanitizeProfile } from "@/lib/profile";
 // pastes the reply back into /api/analyze/import to finish the job.
 export const dynamic = "force-dynamic";
 
+const MAX_BODY_BYTES = 400_000; // a CV, a job description and a pasted reply fit well inside this
+
 export async function POST(req: Request) {
+  let userId: string;
+  try {
+    userId = await requireUser();
+  } catch (error) {
+    return toErrorResponse(error);
+  }
+  const limited = await limitOrNull(userId, "promptTools");
+  if (limited) return limited;
   let body: any;
   try {
-    body = await req.json();
-  } catch {
-    return NextResponse.json({ error: "Invalid request body." }, { status: 400 });
+    body = await readJsonBody(req, MAX_BODY_BYTES);
+  } catch (error) {
+    if (error instanceof BodyTooLargeError) return NextResponse.json({ error: error.message }, { status: 413 });
+    if (error instanceof BadJsonError) return NextResponse.json({ error: error.message }, { status: 400 });
+    throw error;
   }
 
   const { job, profile } = body || {};

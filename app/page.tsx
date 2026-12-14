@@ -7,6 +7,7 @@ import { Analysis, BatchItem, Job, JobsResponse, Profile, TailoredCVContent } fr
 import { DEFAULT_MASTER_CV } from "@/lib/masterCV";
 import { DEFAULT_PROFILE, sanitizeProfile } from "@/lib/profile";
 import { getJobRecommendation } from "@/lib/jobRecommendation";
+import SectionBoundary from "@/app/components/SectionBoundary";
 import { DATE_OPTIONS, postedWithin } from "@/lib/data/datePosted";
 import { DEFAULT_SEARCH_RULES, describeRules, effectiveMaxAgeDays, matchesTitle, type SearchRules } from "@/lib/settings/searchRules";
 import {
@@ -1565,6 +1566,7 @@ export default function Home() {
       </section>
 
       {/* Results */}
+      <SectionBoundary label="job list">
       <section className="grid gap-5 lg:grid-cols-[minmax(0,40fr)_minmax(0,60fr)]">
         {/* Job list */}
         <div className="space-y-3">
@@ -1639,6 +1641,7 @@ export default function Home() {
           />
         </div>
       </section>
+      </SectionBoundary>
       </>
       )}
 

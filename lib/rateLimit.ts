@@ -10,6 +10,7 @@ export const LIMITS = {
   description: { limit: 300, windowSec: 3600 },
   settingsWrite: { limit: 120, windowSec: 3600 },
   employerAdd: { limit: 60, windowSec: 3600 },
+  promptTools: { limit: 200, windowSec: 3600 }, // free prompt build / reply import (no Claude call, but CPU)
 } as const;
 export type LimitName = keyof typeof LIMITS;
 

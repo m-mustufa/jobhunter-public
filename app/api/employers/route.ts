@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { requireUser, toErrorResponse } from "@/lib/auth/requireUser";
 import { EMPLOYER_DIRECTORY, linkedInSearchUrl } from "@/lib/employerDirectory";
 import type { EmployerProfile, EmployersResponse } from "@/lib/employers";
 
@@ -16,6 +17,11 @@ function employerId(name: string): string {
 // The curated Abu Dhabi employer list, grouped by sector. It is static data:
 // no provider is called when this page opens.
 export async function GET() {
+  try {
+    await requireUser();
+  } catch (error) {
+    return toErrorResponse(error);
+  }
   const employers: EmployerProfile[] = EMPLOYER_DIRECTORY.flatMap((group) =>
     group.employers.map((employer) => ({
       id: employerId(employer.name),
