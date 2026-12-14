@@ -53,6 +53,16 @@ describe("country setup", () => {
     expect(describeRules(rules({ countries: ["Malaysia", "Thailand"] })).headline).toContain("Malaysia, Thailand");
   });
 
+  it("drops an extra location that is already a chosen country", () => {
+    const r = rules({ countries: ["Malaysia"], locations: ["malaysia", "Penang"] });
+    expect(r.locations).toEqual(["Penang"]);
+  });
+
+  it("does not repeat a place that is both a country and an extra location", () => {
+    const h = describeRules(rules({ countries: ["Malaysia", "Thailand"], locations: ["malaysia", "Thailand", "Penang"] })).headline;
+    expect(h).toContain("Malaysia, Thailand, Penang.");
+  });
+
   it("countryTerms always includes the country name", () => {
     expect(countryTerms("Malaysia")).toContain("Kuala Lumpur");
     expect(countryTerms("Brazil")).toEqual(["Brazil"]);

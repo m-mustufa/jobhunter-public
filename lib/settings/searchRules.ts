@@ -56,10 +56,13 @@ function cleanList(value: unknown): string[] {
 export function normalizeSearchRules(input: unknown): SearchRules {
   const o = input && typeof input === "object" && !Array.isArray(input) ? (input as Record<string, unknown>) : {};
   const age = Number(o.maxAgeDays);
+  const countries = cleanList(o.countries);
+  const chosen = new Set(countries.map((c) => c.toLowerCase()));
   return {
-    countries: cleanList(o.countries),
+    countries,
     worldwide: o.worldwide === true,
-    locations: cleanList(o.locations),
+    // A place that is already a chosen country is not repeated as an extra city.
+    locations: cleanList(o.locations).filter((l) => !chosen.has(l.toLowerCase())),
     includeRemote: o.includeRemote === true,
     titles: cleanList(o.titles),
     excludeWords: cleanList(o.excludeWords),
@@ -144,7 +147,8 @@ export function describeRules(rules: SearchRules): { headline: string; sub: stri
       sub: "Choose your countries and job titles, and we list only the jobs that match.",
     };
   }
-  const places = [...rules.countries, ...rules.locations];
+  const seen = new Set<string>();
+  const places = [...rules.countries, ...rules.locations].filter((p) => !seen.has(p.toLowerCase()) && seen.add(p.toLowerCase()));
   const where = rules.worldwide ? "the world" : places.length ? places.join(", ") : rules.includeRemote ? "remote" : "anywhere";
   const what = rules.titles.length ? rules.titles.slice(0, 3).join(" / ") : "open";
   return {

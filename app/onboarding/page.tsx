@@ -21,6 +21,7 @@ export default function OnboardingPage() {
   const [step, setStep] = useState(0);
   const [rules, setRules] = useState<SearchRules>(DEFAULT_SEARCH_RULES);
   const [claudeKey, setClaudeKey] = useState("");
+  const [linkedin, setLinkedin] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
@@ -28,7 +29,11 @@ export default function OnboardingPage() {
   useEffect(() => {
     fetch("/api/settings")
       .then(async (r) => {
-        if (r.ok) setRules(((await r.json()) as SettingsDto).searchRules);
+        if (r.ok) {
+          const s = (await r.json()) as SettingsDto;
+          setRules(s.searchRules);
+          setLinkedin(s.linkedinEnabled);
+        }
         else setMsg({ ok: false, text: "Could not load your settings." });
       })
       .catch(() => setMsg({ ok: false, text: "Could not load your settings." }))
@@ -39,7 +44,7 @@ export default function OnboardingPage() {
     setBusy(true);
     setMsg(null);
     try {
-      const body: Record<string, unknown> = { searchRules: rules };
+      const body: Record<string, unknown> = { searchRules: rules, linkedinEnabled: linkedin };
       if (claudeKey.trim()) body.claudeKey = claudeKey.trim();
       const r = await fetch("/api/settings", {
         method: "PUT",
@@ -104,6 +109,13 @@ export default function OnboardingPage() {
             <h1 className="mb-1 font-display text-2xl text-bright">What kind of work?</h1>
             <p className="mb-5 text-sm text-soft">Job titles you want. Leave this empty to see every title. Spelling variants like Front-End and Frontend are handled for you.</p>
             <MultiSelect label="Job titles" values={rules.titles} onChange={(titles) => setRules({ ...rules, titles })} options={TITLE_SUGGESTIONS} placeholder="Search or type, e.g. Frontend Developer" />
+            <label className="mb-1 flex items-start gap-2 text-sm text-bright">
+              <input type="checkbox" className="mt-1" checked={linkedin} onChange={(e) => setLinkedin(e.target.checked)} />
+              <span>
+                Also search LinkedIn
+                <span className="block text-xs text-soft/70">Reads LinkedIn&apos;s public search for these titles in your countries, every few hours. LinkedIn&apos;s terms restrict automated access, so this is optional and at your own risk.</span>
+              </span>
+            </label>
             <MultiSelect label="Fields / industries (optional)" values={rules.fields} onChange={(fields) => setRules({ ...rules, fields })} options={FIELD_SUGGESTIONS} placeholder="Search or type, e.g. Banking, Healthcare" />
           </>
         ) : (
