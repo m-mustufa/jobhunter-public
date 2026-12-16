@@ -153,7 +153,12 @@ export default function SettingsPage() {
           <div>
           <section className={card}>
             <h2 className="mb-1 font-display text-xl text-bright">Employers</h2>
-            <p className="mb-4 text-xs text-soft/70">Paste a career-site address. Supported: Lever, Greenhouse, SmartRecruiters, Workday, Oracle, Workable.</p>
+            <p className="mb-2 text-xs text-soft/70">Paste a career-site address. Supported: Lever, Greenhouse, SmartRecruiters, Workday, Oracle, Workable.</p>
+            <p className="mb-4 text-xs text-soft/70">
+              There is no built-in employer list. The employers here are the ones you add: their jobs are read straight from
+              each company&apos;s own career site, saved, and shared with everyone who adds the same employer. LinkedIn is a
+              separate source (the checkbox below). JobStreet and Indeed block crawling, so they only appear as links.
+            </p>
             <ul className="mb-4 space-y-2">
               {data.employers.map((e) => (
                 <li key={e.id} className="flex items-center justify-between rounded-lg border border-line bg-raised px-3 py-2 text-sm text-bright">
